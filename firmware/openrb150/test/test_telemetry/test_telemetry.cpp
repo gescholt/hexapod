@@ -251,6 +251,12 @@ void test_hil_status_stream_is_subscribable() {
   TEST_ASSERT_TRUE(m.shouldEmit(StreamId::HilStatus, 0));
 }
 
+void test_imu_stream_is_subscribable_at_20hz() {
+  SubscriptionManager m;
+  TEST_ASSERT_EQUAL_UINT16(20, m.subscribe(StreamId::Imu, 100));
+  TEST_ASSERT_TRUE(m.enabled(StreamId::Imu));
+}
+
 void test_benchmark_stream_is_subscribable() {
   SubscriptionManager m;
   TEST_ASSERT_EQUAL_UINT16(10, m.subscribe(StreamId::Benchmark, 100));
@@ -292,5 +298,6 @@ int main(int, char**) {
   RUN_TEST(test_rc_diagnostics_stream_is_subscribable);
   RUN_TEST(test_hil_status_stream_is_subscribable);
   RUN_TEST(test_benchmark_stream_is_subscribable);
+  RUN_TEST(test_imu_stream_is_subscribable_at_20hz);
   return UNITY_END();
 }

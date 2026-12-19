@@ -1186,9 +1186,10 @@ def test_decode_hw_error_bits():
 
 
 def test_telemetry_stream_count_includes_joint_state():
-    # api_stats carries one dropped counter per stream; HilStatus is appended at
-    # id 12 without renumbering the existing telemetry surface.
-    assert telemetry.NUM_STREAMS == 13
+    # api_stats carries one dropped counter per stream; new streams (hil_status
+    # 12, benchmark 13, imu 14) are appended without renumbering.
+    assert telemetry.NUM_STREAMS == 15
+    assert telemetry.stream_id_from_name("imu") == telemetry.StreamId.IMU == 14
     assert (
         telemetry.stream_id_from_name("joint_state") == telemetry.StreamId.JOINT_STATE
     )
@@ -1220,13 +1221,18 @@ def test_decode_api_stats_with_rx_health_tail():
     assert rec.rx_frames == 1000
     assert rec.rx_bad == 7
     assert rec.rx_overflow == 2
-    # Older firmware without the tail: counters default to zero.
-    legacy = telemetry.decode_api_stats(payload[: 4 + 4 * telemetry.NUM_STREAMS])
-    assert legacy.dropped_per_stream == dropped
+    # Firmware that predates the tail had 12 streams: counters default to zero.
+    legacy_payload = struct.pack("<I", 3) + b"".join(struct.pack("<I", d) for d in range(12))
+    legacy = telemetry.decode_api_stats(legacy_payload)
+    assert legacy.dropped_per_stream == list(range(12))
     assert legacy.rx_frames == 0 and legacy.rx_bad == 0 and legacy.rx_overflow == 0
-    # Partial tail (e.g. mid-version firmware) parses what is present.
-    partial = telemetry.decode_api_stats(payload[: 4 + 4 * telemetry.NUM_STREAMS + 4])
-    assert partial.rx_frames == 1000 and partial.rx_bad == 0
+    # Firmware with fewer streams than this host (13 or 14) still decodes the tail.
+    for n in (13, 14):
+        older = struct.pack("<I", 3) + b"".join(struct.pack("<I", d) for d in range(n))
+        older += struct.pack("<III", 1000, 7, 2)
+        rec_n = telemetry.decode_api_stats(older)
+        assert rec_n.dropped_per_stream == list(range(n))
+        assert (rec_n.rx_frames, rec_n.rx_bad, rec_n.rx_overflow) == (1000, 7, 2)
     # Routed through the generic stream decoder as well.
     rec2 = telemetry.decode_stream(int(telemetry.StreamId.API_STATS), payload)
     assert isinstance(rec2, telemetry.ApiStatsTelemetry)
@@ -1724,3 +1730,15 @@ def test_servo_status_fallback_clamps_out_of_range_ticks():
         cfgmod.tick_to_angle(cfg.servos[0], 4095) * cfgmod.RAD_TO_DEG * 100
     )
     assert joints[0].angle_centideg == expected
+
+
+def test_decode_imu():
+    payload = bytes([0x03, 3]) + struct.pack("<hhhH", -150, 275, -17999, 40)
+    rec = telemetry.decode_stream(int(telemetry.StreamId.IMU), payload)
+    assert isinstance(rec, telemetry.ImuTelemetry)
+    assert rec.present and rec.fresh and rec.calibration == 3
+    assert (rec.roll_deg, rec.pitch_deg, rec.yaw_deg) == (-1.5, 2.75, -179.99)
+    assert rec.age_ms == 40
+    stale = telemetry.decode_imu(bytes([0x01, 0]) + struct.pack("<hhhH", 0, 0, 0, 300))
+    assert stale.present and not stale.fresh and stale.age_ms == 300
+    assert telemetry.decode_imu(b"\x01") == telemetry.ImuTelemetry()

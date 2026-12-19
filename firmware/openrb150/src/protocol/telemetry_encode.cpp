@@ -138,4 +138,26 @@ uint16_t encodeLegState(const MaintTargetSet& targets, uint8_t* out) {
   return o;
 }
 
+uint16_t encodeImu(const ImuTelemetryInput& imu, uint32_t now_ms,
+                   uint32_t fresh_ms, uint8_t* out) {
+  const bool sampled = imu.present && imu.valid;
+  const uint32_t age = sampled ? now_ms - imu.sample_ms : 0xFFFFu;
+  uint8_t flags = 0;
+  if (imu.present) flags |= kImuFlagPresent;
+  if (sampled && age <= fresh_ms) flags |= kImuFlagFresh;
+  uint16_t o = 0;
+  out[o++] = flags;
+  out[o++] = imu.calibration;
+  const int16_t angles[3] = {imu.roll_cdeg, imu.pitch_cdeg, imu.yaw_cdeg};
+  for (int16_t a : angles) {
+    const uint16_t u = static_cast<uint16_t>(a);
+    out[o++] = static_cast<uint8_t>(u & 0xFF);
+    out[o++] = static_cast<uint8_t>(u >> 8);
+  }
+  const uint16_t age16 = age > 0xFFFFu ? 0xFFFFu : static_cast<uint16_t>(age);
+  out[o++] = static_cast<uint8_t>(age16 & 0xFF);
+  out[o++] = static_cast<uint8_t>(age16 >> 8);
+  return o;
+}
+
 }  // namespace protocol

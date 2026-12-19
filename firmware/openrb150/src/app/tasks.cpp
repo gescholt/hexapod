@@ -1264,6 +1264,22 @@ uint16_t buildTelemetry(protocol::StreamId stream, uint8_t* p,
       p[o++] = static_cast<uint8_t>(ls.down_snr);
       break;
     }
+    case StreamId::Imu: {
+      ImuSnapshot imu;
+      taskENTER_CRITICAL();
+      imu = g_imuSnapshot;
+      taskEXIT_CRITICAL();
+      protocol::ImuTelemetryInput in;
+      in.present = imu.present;
+      in.valid = imu.valid;
+      in.calibration = imu.calibration;
+      in.roll_cdeg = imu.roll_cdeg;
+      in.pitch_cdeg = imu.pitch_cdeg;
+      in.yaw_cdeg = imu.yaw_cdeg;
+      in.sample_ms = imu.sample_ms;
+      o = protocol::encodeImu(in, now_ms, kImuFreshMs, p);
+      break;
+    }
     case StreamId::HilStatus: {
       const hil::OutputGuardStatus guard_status = hil::outputGuard().status();
       hil::GoalTargetRecord goals[hil::kMaxRecordedGoalTargets] = {};

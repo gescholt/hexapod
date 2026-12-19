@@ -66,4 +66,23 @@ uint16_t encodeServoGoals(const dxl::ServoMap& map,
 // 6 legs -> 1 + 6*8 = 49 bytes.
 uint16_t encodeLegState(const MaintTargetSet& targets, uint8_t* out);
 
+// imu: flags(1) where bit0 = BNO085 present, bit1 = sample valid and fresh
+// (age <= the firmware's freshness window); calibration(1, BNO085 accuracy
+// status 0..3); roll_cdeg(i16); pitch_cdeg(i16); yaw_cdeg(i16) as the BNO085
+// adapter reports them; age_ms(u16, time since the last valid sample,
+// saturated at 65535; 65535 also when no sample was ever valid). 10 bytes.
+struct ImuTelemetryInput {
+  bool present;
+  bool valid;          // the last read succeeded and a sample is stored
+  uint8_t calibration;
+  int16_t roll_cdeg;
+  int16_t pitch_cdeg;
+  int16_t yaw_cdeg;
+  uint32_t sample_ms;  // time of the last valid sample
+};
+constexpr uint8_t kImuFlagPresent = 1u << 0;
+constexpr uint8_t kImuFlagFresh = 1u << 1;
+uint16_t encodeImu(const ImuTelemetryInput& imu, uint32_t now_ms,
+                   uint32_t fresh_ms, uint8_t* out);
+
 }  // namespace protocol

@@ -14,7 +14,7 @@ from enum import IntEnum
 
 NUM_FEET = 6
 NUM_CHANNELS = 16
-NUM_STREAMS = 14
+NUM_STREAMS = 15
 
 
 class StreamId(IntEnum):
@@ -32,6 +32,7 @@ class StreamId(IntEnum):
     RC_DIAGNOSTICS = 11
     HIL_STATUS = 12
     BENCHMARK = 13
+    IMU = 14
 
 
 STREAM_NAMES = {
@@ -49,6 +50,7 @@ STREAM_NAMES = {
     StreamId.RC_DIAGNOSTICS: "rc_diagnostics",
     StreamId.HIL_STATUS: "hil_status",
     StreamId.BENCHMARK: "benchmark",
+    StreamId.IMU: "imu",
 }
 
 _NAME_TO_ID = {name: sid for sid, name in STREAM_NAMES.items()}
@@ -487,6 +489,21 @@ class ControllerStateTelemetry:
     raw: ControllerRawInputs = field(default_factory=ControllerRawInputs)
 
 
+@dataclass
+class ImuTelemetry:
+    """BNO085 orientation (stream 14, ``imu``): angles in degrees as the
+    firmware's BNO085 adapter reports them; ``age_ms`` since the last valid
+    sample (65535 = saturated or never sampled)."""
+
+    present: bool = False
+    fresh: bool = False
+    calibration: int = 0
+    roll_deg: float = 0.0
+    pitch_deg: float = 0.0
+    yaw_deg: float = 0.0
+    age_ms: int = 0xFFFF
+
+
 def _u16(buf: bytes, off: int) -> int:
     return struct.unpack_from("<H", buf, off)[0]
 
@@ -713,9 +730,12 @@ def decode_api_stats(p: bytes) -> ApiStatsTelemetry:
     tx = _u32(p, 0)
     dropped: list[int] = []
     off = 4
-    legacy_streams = 12
-    if len(p) == 4 + 4 * legacy_streams + 12:
-        dropped_count = legacy_streams
+    # Firmware sends one dropped counter per stream it knows, then the 12-byte
+    # rx tail; infer its stream count from the length so hosts and firmware
+    # with different stream counts (12 or more) still decode the tail.
+    tail_streams = (len(p) - 4 - 12) // 4
+    if (len(p) - 16) % 4 == 0 and 12 <= tail_streams <= NUM_STREAMS:
+        dropped_count = tail_streams
     else:
         dropped_count = NUM_STREAMS
     for _ in range(dropped_count):
@@ -821,6 +841,22 @@ def _i16(buf: bytes, off: int) -> int:
     return struct.unpack_from("<h", buf, off)[0]
 
 
+def decode_imu(p: bytes) -> ImuTelemetry:
+    """flags(1: bit0 present, bit1 fresh), calibration(1), roll/pitch/yaw
+    centidegrees (i16 each), age_ms(u16): 10 bytes. Short payload -> default."""
+    if len(p) < 10:
+        return ImuTelemetry()
+    return ImuTelemetry(
+        present=bool(p[0] & 0x01),
+        fresh=bool(p[0] & 0x02),
+        calibration=p[1],
+        roll_deg=_i16(p, 2) / 100.0,
+        pitch_deg=_i16(p, 4) / 100.0,
+        yaw_deg=_i16(p, 6) / 100.0,
+        age_ms=_u16(p, 8),
+    )
+
+
 def decode_controller_state(p: bytes) -> ControllerStateTelemetry:
     """Decoded hand-controller intent + raw inputs (oha.4): a fixed 57-byte
     layout (31 decoded + 26 raw) mirroring ``ControllerApi::encodeState``.
@@ -893,6 +929,7 @@ _DECODERS = {
     StreamId.RC_DIAGNOSTICS: decode_rc_diagnostics,
     StreamId.HIL_STATUS: decode_hil_status,
     StreamId.BENCHMARK: decode_benchmark,
+    StreamId.IMU: decode_imu,
 }
 
 

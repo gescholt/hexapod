@@ -179,6 +179,30 @@ servos; `--profile 0 0` puts stock servos back without a power cycle.
 `data/leg_kinematics.py` mirrors the firmware leg IK/FK in Python
 (foot tip in body frame B from joint angles and the robot config).
 
+## Contact thresholds
+
+The foot contact thresholds (near, touch, load) default to 0, which leaves
+contact sensing off. `hexapod-cli contact suggest` derives them from what each
+foot reads:
+
+```bash
+# 1. robot on a stand, feet in the air and still: zero the pressure baseline,
+#    then record the feet
+uv run hexapod-cli contact calibrate
+uv run hexapod-cli log --streams i2c_sensors_raw --rate 50 -s 5 --name air
+# 2. robot standing on the floor on all six feet
+uv run hexapod-cli log --streams i2c_sensors_raw --rate 50 -s 5 --name stand
+# 3. suggestions per foot; --apply sets them live for a test walk
+uv run hexapod-cli contact suggest data/sessions/<air> data/sessions/<stand> --apply
+```
+
+Per foot: touch = 30% and load = 60% of the pressure standing adds (each at
+least 6 sd of the air noise), near = halfway between the air and floor
+proximity. A foot whose readings don't separate air from floor gets no
+suggestion and a reason. `--apply` is live only: save the values in
+**Robot Config > Foot sensor calibration**. Then check them with a walk and
+`hexapod-cli analyze walk` (contact shares) or `analyze contact-timing`.
+
 ## Calibration workflow
 
 Use **Configure > Robot Config** for persistent calibration data. It loads the

@@ -1,0 +1,19 @@
+{
+ "commit": "1eecca7",
+ "dirty": false,
+ "params_sha": "3e8cf5fa9148",
+ "model_sha": "a3c4a693aaa3",
+ "control_sha": "92f6fe5db298",
+ "written": "2026-12-18 21:02:11",
+ "rows": 9450,
+ "kps": [
+  10.0,
+  20.0,
+  40.0
+ ],
+ "dampings": [
+  0.3,
+  0.4,
+  0.55
+ ]
+}

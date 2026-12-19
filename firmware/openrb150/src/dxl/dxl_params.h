@@ -95,4 +95,34 @@ bool paramNeedsTorqueOff(TableKind table, LogicalParam param);
 bool servoLimitParams(TableKind table, LogicalParam& min_param,
                       LogicalParam& max_param);
 
+// --- Default motion profile (written while arming) ---------------------------
+// Without a profile each 50 Hz goal is a step: the servo runs at full speed to
+// every new goal, so swing torque peaks and the servos stall. The MuJoCo sim
+// (mujoco_simulation, firmware GaitPipeline in the loop) predicts, at the
+// default 80 ms step and full forward: stall 28% of steps stock vs 0% with this
+// profile, peak torque about 30% lower; the cost is a longer goal -> joint lag
+// (about 30 ms stock, 70-85 ms with the profile). RAM registers, so a power
+// cycle restores stock servos; dxlTask writes it during every arming sequence.
+//
+// Legacy (Protocol 1.0) units: Moving Speed 0.114 rpm/LSB, Goal Acceleration
+// 8.583 deg/s^2/LSB (254 is the register maximum).
+constexpr int32_t kProfileLegacyMovingSpeed = 482;      // 5.76 rad/s
+constexpr int32_t kProfileLegacyGoalAcceleration = 254;  // 38 rad/s^2
+// MX(2.0) units: Profile Velocity 0.229 rpm/LSB, Profile Acceleration
+// 214.577 rev/min^2/LSB. Same speed; 60 rad/s^2 (the sim's nominal), which the
+// legacy table cannot reach.
+constexpr int32_t kProfileV2Velocity = 240;              // 5.76 rad/s
+constexpr int32_t kProfileV2Acceleration = 160;          // 60 rad/s^2
+
+struct ProfileWrite {
+  LogicalParam param;
+  int32_t value;
+};
+constexpr uint8_t kMotionProfileWrites = 2;
+
+// Fill `out` with the speed and acceleration writes of the default motion
+// profile for `table` and return how many were written (0 for Unknown).
+uint8_t defaultMotionProfile(TableKind table,
+                             ProfileWrite out[kMotionProfileWrites]);
+
 }  // namespace dxl

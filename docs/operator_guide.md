@@ -94,6 +94,11 @@ the OpenRB-150; a successful `status` response is the required check.
    servo targets during normal walking.
 5. For RC walking, arm only after the firmware reports ready state and the
    physical area is clear. RC kill/disarm always wins over host and Jetson.
+   Arming also writes a default servo motion profile (MX-28 Protocol 1.0:
+   Moving Speed 482 = 5.76 rad/s, Goal Acceleration 254 = 38 rad/s^2), which
+   smooths each 50 Hz goal step and keeps the servos out of stall. It lives in
+   servo RAM: a power cycle restores stock servos. For an A/B against stock,
+   use maintenance mode and `twist_sequence_test.py --profile 0 0`.
 6. Use **Gait Lab** for high-level gait/twist requests. Firmware may clamp or
    reject a request based on its current authority, limits, battery, DXL, and
    sensor state.

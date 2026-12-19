@@ -31,11 +31,11 @@ bd close <id>         # Complete work
 1. **File issues for remaining work** - Create issues for anything that needs follow-up
 2. **Run quality gates** (if code changed) - Tests, linters, builds
 3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
+4. **PUSH YOUR BRANCH TO `origin` (your fork)** - This is MANDATORY:
    ```bash
    git pull --rebase
    bd dolt push
-   git push
+   git push origin HEAD   # never to upstream; see CONTRIBUTING.md
    git status  # MUST show "up to date with origin"
    ```
 5. **Clean up** - Clear stashes, prune remote branches
@@ -44,6 +44,7 @@ bd close <id>         # Complete work
 
 **CRITICAL RULES:**
 - Work is NOT complete until `git push` succeeds
+- Push only feature branches to `origin`; `upstream` changes only through reviewed pull requests (CONTRIBUTING.md)
 - NEVER stop before pushing - that leaves work stranded locally
 - NEVER say "ready to push when you are" - YOU must push
 - If push fails, resolve and retry until it succeeds
@@ -66,7 +67,7 @@ _Add a brief overview of your project architecture_
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+Git, branch, commit, pull-request and documentation rules: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Current Config Hardware
 

@@ -1502,6 +1502,150 @@ def rc_link(
         typer.secho("no LINK_STATISTICS frames yet.", fg=typer.colors.YELLOW)
 
 
+# --------------------------------------------------------------------------- #
+# Recorded-walk analysis (no hardware)
+# --------------------------------------------------------------------------- #
+
+analyze_app = typer.Typer(
+    help="Analyze a recorded walking session: timing, tracking, odometry, contact."
+)
+app.add_typer(analyze_app, name="analyze")
+
+_SESSION = typer.Argument(..., exists=True, file_okay=False, dir_okay=True)
+
+
+@analyze_app.command("walk")
+def analyze_walk(
+    session_dir: Path = _SESSION,
+    out: Optional[Path] = typer.Option(
+        None, "--out", help="Also write the report here."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON instead of text."),
+) -> None:
+    """Stream rates and gaps, clock drift, goal->joint lag, contact shares, loads."""
+    from data.walk_analysis import build_walk_report, render_walk_report
+
+    rep = build_walk_report(SessionReplay(session_dir))
+    text = json.dumps(rep, indent=2) if as_json else render_walk_report(rep)
+    typer.echo(text)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+
+
+@analyze_app.command("odometry")
+def analyze_odometry(
+    session_dir: Path = _SESSION,
+    truth: Optional[tuple[float, float, float]] = typer.Option(
+        None,
+        "--truth",
+        help="Measured end pose in the start frame: forward mm, left mm, "
+        "yaw deg (CCW).",
+    ),
+    planted_mode: str = typer.Option(
+        "gait", "--planted", help="gait (commanded swing phase), contact, or both."
+    ),
+    touch: bool = typer.Option(
+        False, "--touch", help="contact: count TOUCH as planted."
+    ),
+    lag_ms: Optional[float] = typer.Option(
+        None, "--lag-ms", help="Goal->joint lag for the gait phase (default: fitted)."
+    ),
+    uneven: bool = typer.Option(
+        False,
+        "--uneven",
+        help="Ground is not one flat floor: let landed feet keep their own heights.",
+    ),
+) -> None:
+    """Leg odometry over the walk, against the end pose measured on the floor."""
+    from data.leg_odometry import compare_to_truth, replay_odometry
+    from data.walk_analysis import WalkSeries
+
+    series = WalkSeries.from_replay(SessionReplay(session_dir))
+    try:
+        r = replay_odometry(
+            series,
+            mode=planted_mode,
+            touch=touch,
+            lag_s=None if lag_ms is None else lag_ms / 1000.0,
+            level=not uneven,
+        )
+    except ValueError as exc:
+        _err(str(exc))
+        raise typer.Exit(code=1)
+    fx, ly, dyaw = r["end"]
+    typer.echo(
+        f"estimate: forward {fx:+.0f} mm  left {ly:+.0f} mm  yaw {dyaw:+.1f} deg  "
+        f"(planted: {planted_mode}, lag {1e3 * r['lag_s']:.0f} ms; "
+        f"path {r['path_mm']:.0f} mm, "
+        f"{r['fits']} fits, {r['holds']} holds; max |roll| "
+        f"{abs(r['roll_deg']).max():.1f} |pitch| {abs(r['pitch_deg']).max():.1f} deg)"
+    )
+    if truth is not None:
+        c = compare_to_truth(r["end"], truth)
+        share = (
+            ""
+            if c["err_share"] is None
+            else f" = {100 * c['err_share']:.1f}% of the distance"
+        )
+        typer.echo(
+            f"measured: forward {truth[0]:+.0f} mm  left {truth[1]:+.0f} mm  "
+            f"yaw {truth[2]:+.1f} deg"
+        )
+        typer.echo(
+            f"error:    {c['forward_err_mm']:+.0f} mm forward, "
+            f"{c['left_err_mm']:+.0f} mm left, "
+            f"{c['yaw_err_deg']:+.1f} deg yaw; {c['err_mm']:.0f} mm{share}"
+        )
+
+
+def _parse_sync(text: str) -> tuple[int, Optional[float]]:
+    frame, _, robot_s = text.partition(":")
+    return int(frame), (float(robot_s) if robot_s else None)
+
+
+@analyze_app.command("contact-timing")
+def analyze_contact_timing(
+    session_dir: Path = _SESSION,
+    video: Path = typer.Option(
+        ...,
+        "--video",
+        exists=True,
+        dir_okay=False,
+        help="frame,leg,event CSV (legs 1..6, down/up).",
+    ),
+    sync: list[str] = typer.Option(
+        ...,
+        "--sync",
+        help="FRAME[:ROBOT_S]. Without ROBOT_S the first is the first leg motion, "
+        "a second the last. Two syncs also fit the frame rate.",
+    ),
+    fps: float = typer.Option(240.0, "--fps"),
+    out: Optional[Path] = typer.Option(None, "--out", help="Per-event CSV."),
+) -> None:
+    """Video touchdowns/lift-offs vs the firmware contact states."""
+    from data.contact_timing import (
+        analyse_contact_timing,
+        read_video_events,
+        render_summary,
+        write_rows,
+    )
+    from data.walk_analysis import WalkSeries
+
+    series = WalkSeries.from_replay(SessionReplay(session_dir))
+    try:
+        rows, summary = analyse_contact_timing(
+            series, read_video_events(video), [_parse_sync(s) for s in sync], fps
+        )
+    except ValueError as exc:
+        _err(str(exc))
+        raise typer.Exit(code=1)
+    typer.echo(render_summary(summary), nl=False)
+    target = out or session_dir / "contact_timing.csv"
+    write_rows(rows, target)
+    typer.secho(f"wrote {len(rows)} event row(s) -> {target}", fg=typer.colors.GREEN)
+
+
 def main() -> None:
     app()
 

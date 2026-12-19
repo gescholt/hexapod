@@ -129,6 +129,56 @@ The same artifacts are available without Qt through `export-csv` and
 `export-report`; their default output paths are `selected_signals.csv` and
 `session_summary.txt` within the session directory.
 
+## Walking analysis
+
+`hexapod-cli analyze` reads a recorded walk (no hardware) and answers what a
+ground or suspended test needs right after the run:
+
+```bash
+# record: a scripted twist sequence (forward, back, sideways, turns, curve)
+uv run python tools/analysis/twist_sequence_test.py --dry-run   # plan only
+uv run python tools/analysis/twist_sequence_test.py --yes       # drive + record
+# or any session with joint_state, servo_goals, servo_status, contact_state, health
+# servo step response + sine sweep on one leg, robot on a stand (feet in the air)
+uv run python tools/analysis/joint_step_test.py --leg 1 --yes
+
+uv run hexapod-cli analyze walk data/sessions/<session>
+uv run hexapod-cli analyze odometry data/sessions/<session> --truth 600 -20 3
+uv run hexapod-cli analyze contact-timing data/sessions/<session> \
+  --video feet.csv --sync 512 --fps 240
+```
+
+- `walk`: stream rates and gaps on the robot clock, host-vs-robot clock drift
+  and USB jitter, how late the joints follow their goals (best-fit delay) and
+  the remaining tracking error per joint role, contact state shares per foot,
+  servo load / temperature / errors, battery sag.
+- `odometry`: leg odometry from the measured joint angles, compared with the
+  end pose measured on the floor (`--truth forward_mm left_mm yaw_deg`). Planted
+  feet come from the commanded swing phase (servo goals through the firmware's
+  leg kinematics, shifted by the fitted servo delay); `--planted contact` uses
+  the firmware contact states instead, for comparison. With no IMU, roll and
+  pitch are held by assuming one flat floor (each landed foot is recorded at
+  the first stance's floor height); `--uneven` drops that on terrain.
+- `contact-timing`: touchdowns and lift-offs read off slow-motion video
+  (`frame,leg,event` CSV, legs 1..6, `down`/`up`) against the firmware contact
+  states. `--sync FRAME` ties the frame where a leg first visibly moves to the
+  first motion in `joint_state`; `--sync FRAME:ROBOT_S` gives the robot time
+  directly, and a second sync also fits the video frame rate.
+
+`joint_step_test.py` holds the present pose, ramps every joint to centre, then
+steps the leg's femur and tibia (0 -> +A -> 0 -> -A -> 0 for A = 10, 30, 60 deg)
+and runs a 0.5-5 Hz sine sweep, one event per step; it prints dead time, rise
+time, overshoot and settled error per step at the end, for a servo-model fit
+(stiffness, damping, delay).
+
+`twist_sequence_test.py --profile RAD_S RAD_S2` also sets each servo's motion
+profile (Moving Speed / Goal Acceleration on Protocol 1.0, Profile Velocity /
+Acceleration on MX 2.0; RAM only) before walking, for an A/B against stock
+servos; `--profile 0 0` puts stock servos back without a power cycle.
+
+`data/leg_kinematics.py` mirrors the firmware leg IK/FK in Python
+(foot tip in body frame B from joint angles and the robot config).
+
 ## Calibration workflow
 
 Use **Configure > Robot Config** for persistent calibration data. It loads the
@@ -171,7 +221,7 @@ install and `[tool.pytest.ini_options] pythonpath`.
 ```
 src/
   transport/        frame extractor, serial/TCP links, threaded protocol client
-  data/             session logger + raw replay
+  data/             session logger + raw replay, exports, walking analysis
   theme/            Dracula palette + Qt stylesheet
   models/           hexapod pose model (forward kinematics for the viewer)
   services/         Qt bridge over the protocol client (signals)

@@ -51,6 +51,16 @@ struct FootSample {
   bool ok = false;             // read succeeded
 };
 
+// The wire formats (contact_state stream, SENSOR_STATUS) carry the pressure
+// delta as int16. A plain cast wraps: a heavily loaded foot past +32767 counts
+// would read as a large negative delta. Saturate instead, so the host sees the
+// largest representable load rather than a sign flip.
+inline int16_t saturateDeltaI16(int32_t delta) {
+  if (delta > 32767) return 32767;
+  if (delta < -32768) return -32768;
+  return static_cast<int16_t>(delta);
+}
+
 // Debounced per-foot state published as telemetry (subset of AGENTS.md 5.4).
 struct LegContactState {
   uint32_t timestamp_ms = 0;   // host/MCU time of the last valid sample

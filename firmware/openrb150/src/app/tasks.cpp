@@ -1120,7 +1120,8 @@ uint16_t buildTelemetry(protocol::StreamId stream, uint8_t* p,
         const sensors::LegContactState& f = g_footState[i];
         p[o++] = static_cast<uint8_t>(f.state);
         p[o++] = f.confidence;
-        o += put16(&p[o], static_cast<uint16_t>(f.pressure_delta));
+        o += put16(&p[o], static_cast<uint16_t>(
+                              sensors::saturateDeltaI16(f.pressure_delta)));
       }
       break;
     }
@@ -3628,7 +3629,7 @@ void publishStatusSnapshot() {
     s.feet[i].state = static_cast<uint8_t>(f.state);
     s.feet[i].confidence = f.confidence;
     s.feet[i].proximity = f.proximity_raw;
-    s.feet[i].pressure_delta = static_cast<int16_t>(f.pressure_delta);
+    s.feet[i].pressure_delta = sensors::saturateDeltaI16(f.pressure_delta);
     uint8_t flags = 0;
     if (f.near_surface) flags |= 0x01;
     if (f.touch) flags |= 0x02;

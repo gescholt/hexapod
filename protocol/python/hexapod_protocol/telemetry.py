@@ -257,7 +257,7 @@ def decode_hw_error(err: int) -> list[str]:
 class FootContact:
     state: int
     confidence: int
-    pressure_delta: int
+    pressure_delta: int  # counts vs baseline; firmware saturates at -32768..32767
 
     @property
     def state_name(self) -> str:

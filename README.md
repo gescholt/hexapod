@@ -168,6 +168,7 @@ protocol/                  Shared binary framing and Python reference package
 companion/                 PySide6 engineering console, CLI, logging, replay
 jetson/                    Optional high-level Jetson serial bridge
 robot_ros_simulation/      ROS 2 Jazzy software-in-the-loop workspace and URDF
+mujoco_simulation/         MuJoCo physics simulation with the firmware gait in the loop
 docs/                      Operator, developer, testing, and safety references
 img/                       Companion and model-view screenshots used above
 ```

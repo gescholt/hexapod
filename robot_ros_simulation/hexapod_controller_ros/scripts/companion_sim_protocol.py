@@ -429,7 +429,10 @@ class SimulatedFirmwareServer:
         host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
         token: str = DEFAULT_TOKEN,
+        poll_s: float = 0.05,
     ) -> None:
+        """``poll_s``: socket read timeout; telemetry goes out between reads, so a
+        stream faster than 1 / poll_s Hz is capped there."""
         if host not in ("127.0.0.1", "::1", "localhost"):
             raise ValueError("the simulated firmware must bind to loopback only")
         if not token or len(token) > 256 or any(char.isspace() for char in token):
@@ -438,6 +441,7 @@ class SimulatedFirmwareServer:
         self._host = host
         self._port = port
         self._token = token.encode("ascii")
+        self._poll_s = poll_s
         self._listener: socket.socket | None = None
         self._connection: socket.socket | None = None
         self._stop = threading.Event()
@@ -516,7 +520,7 @@ class SimulatedFirmwareServer:
                 connection.sendall(b"UNAUTHORIZED\n")
                 return
             connection.sendall(b"OK\n")
-            connection.settimeout(0.05)
+            connection.settimeout(self._poll_s)
             while not self._stop.is_set():
                 for frame in self._extract_frames(buffer):
                     try:

@@ -1,0 +1,172 @@
+# HexNav hexapod: parameters for the MuJoCo model and the controller code.
+#
+# Units: metres, kilograms, radians unless noted.
+# Source: the builder's repo github.com/vitormhenrique/hexapod (commit 1eecca7, read
+# 2026-12-11): CAD export (URDF, meshes, masses), firmware config defaults
+# (firmware/openrb150/src/config/config_schema.cpp) and docs/dimensions.md. The builder
+# (model/build_mjcf.py) takes meshes, masses and inertias from the URDF and checks that
+# the joint axes it finds agree with the geometry below to 0.5 mm.
+#
+# Our frame: x forward, y left, z up; origin at the body centre on the femur-axis plane
+# (the body mid-plane). Their firmware frame B is x right, y forward: ours = (y_B, -x_B).
+# Joint angles are zero with every servo centred (tick 2048) and positive = coxa turns the
+# leg counter-clockwise seen from above, femur lifts, knee folds the tibia up.
+#
+# Confidence: cad = from the CAD/firmware; low = our guess, expect +-30% or worse.
+
+source:
+  # URDF path relative to mujoco_simulation/ (the monorepo's own robot description);
+  # the HEXNAV_URDF environment variable overrides.
+  urdf: ../robot_ros_simulation/HexNav_description/urdf/HexNav.urdf
+  repo: github.com/vitormhenrique/hexapod
+  commit: 1eecca7
+
+layout:
+  n_legs: 6
+  # Order = their leg numbers 1..6, which run counter-clockwise around the body.
+  # mount = coxa (hip yaw) axis in our frame; yaw = direction the leg points at servo centre.
+  # Firmware kLegSeeds and the URDF agree; docs/dimensions.md labels the legs differently
+  # (leg 1 front-left there, rear-left in the firmware and URDF). Ask which is right.
+  legs:
+    - {name: leg_1, where: rear-left,   mount: [-0.115577,  0.065577], yaw_deg:  135}
+    - {name: leg_2, where: rear-right,  mount: [-0.115577, -0.065577], yaw_deg: -135}
+    - {name: leg_3, where: mid-right,   mount: [ 0.0,      -0.06978 ], yaw_deg:  -90}
+    - {name: leg_4, where: front-right, mount: [ 0.115577, -0.065577], yaw_deg:  -45}
+    - {name: leg_5, where: front-left,  mount: [ 0.115577,  0.065577], yaw_deg:   45}
+    - {name: leg_6, where: mid-left,    mount: [ 0.0,       0.06978 ], yaw_deg:   90}
+  src: firmware kLegSeeds + URDF joint anchors; cad
+
+leg:
+  coxa: 0.052                   # coxa axis -> femur axis, radial, same height. cad
+  # Link vectors at servo centre in the leg's vertical plane, (radial, z):
+  femur: [0.0648, -0.015]       # femur axis -> knee axis (66.51 mm, knee axis 15 mm lower). cad
+  tibia: [0.009954, -0.116734]  # knee axis -> foot tip (117.16 mm; dimensions.md says 114.2). cad
+  foot_radius: 0.011            # contact sphere touching the tip. Foot sensor housing size unknown. low
+  link_radius: {femur: 0.014, tibia: 0.008}   # collision capsules (meshes are visual only)
+  hull:                         # camera self mask (hexapod/self_mask.py): per link, capsule pieces
+    # enclosing the CAD meshes + foot sphere, in the link frame (span: fraction along the joint
+    # axis segment; offset: (y across the leg, z) m; radius m). cad (tools/self_hull.py)
+    coxa:
+      span: [-0.251, 1.27]
+      offset: [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+      radius: [0.0285, 0.0285, 0.0285, 0.0285]
+    femur:
+      span: [-0.219, 1.213]
+      offset: [[-0.0023, 0.0005], [-0.0014, 0.0052], [0.0, 0.0085], [0.0, 0.0044]]
+      radius: [0.0263, 0.0287, 0.0307, 0.0297]
+    tibia:
+      span: [-0.15, 1.151]
+      offset: [[-0.0023, 0.0131], [0.0, 0.022], [0.0, 0.0188], [0.0, 0.0]]
+      radius: [0.037, 0.0306, 0.0317, 0.0247]
+  src: docs/dimensions.md + firmware applyRobotKinematicsProfile
+
+servo:
+  # DYNAMIXEL MX-28AT (README): position, load, temperature and voltage feedback.
+  model: MX-28AT
+  torque_limit: 2.5             # N*m stall at 12 V (ROBOTIS datasheet). Continuous use is well below.
+  max_speed: 5.76               # rad/s no-load at 12 V (55 rpm)
+  kp: 20.0                      # position-servo stiffness in sim, N*m/rad. low
+  damping: 0.4                  # joint damping, N*m*s/rad. ~ stall/no-load (0.43): stands in for
+                                # back-EMF, so torque to spare falls with joint speed. low
+  armature: 0.006               # reflected rotor inertia, kg*m^2. low
+  bus_hz: 50                    # goal positions written to the servos at this rate (dxlTask,
+                                # period_ms::kDxl = 20; the control task runs at 100 Hz). cad
+  delay: 0.0                    # s from a goal on the bus to the servo acting on it. Unknown until a
+                                # step response is logged (analysis/servo_fit.py); 10-30 ms moves the
+                                # touchdown hold a lot (B3 variants). low
+  backlash_deg: 0.0             # total gear play per joint; MX-28 class ~0.3 deg (B3 variant). low
+  profile_velocity: 5.76        # rad/s, servo motion profile (Profile Velocity, reg 112, ~240 x 0.229 rpm).
+                                # PROPOSED to the builder: their firmware leaves it 0 (off: each 20 ms
+                                # goal is a step, swing torque peaks +15% and the 0.08-0.1 m/s bands fail
+                                # the torque rule). At the no-load speed it caps nothing the gait needs. low
+  profile_accel: 60.0           # rad/s^2 (Profile Acceleration, reg 108, ~160 x 214.6 rev/min^2): peaks
+                                # 1.96 -> 1.69 N*m on the 0.1 m/s band. Proposed, as above. low
+  src: README (servo model), ROBOTIS datasheet figures; gains are ours
+
+joint_limits_deg:   # firmware servo travel: ticks 1024..3072 = +-90 deg about centre. cad
+  coxa:  [-90, 90]
+  femur: [-90, 90]
+  knee:  [-90, 90]
+
+stance:
+  # Firmware home pose: all servos centred. The foot sits 126.75 mm out from the coxa axis
+  # and 131.73 mm below the femur-axis plane, so the body centre rides 131.73 mm up.
+  foot_reach: 0.12675           # coxa axis -> foot, horizontal. cad (home_radius)
+  body_height: 0.13173          # femur-axis plane above the floor. cad (home_foot_z)
+
+payload:
+  # Not in the CAD (its 4.66 kg is frame + 18 servos). Their JETSON_AUTONOMY_PLAN.md names
+  # a Gemini 336-class depth camera; Jetson model, battery and mount poses are unknown.
+  computer:            # Jetson Orin Nano/NX class on the top plate. low
+    size: [0.10, 0.08, 0.05]
+    mass: 0.30
+    power_w: [7, 25]
+  battery:             # 3S LiPo for the 12 V servo rail, under the body. Not in the repo. low
+    size: [0.11, 0.035, 0.025]
+    mass: 0.20
+  camera:              # Orbbec Gemini 336: depth FOV ~90 x 65 deg, 1280 x 800 native. low (mount)
+    size: [0.124, 0.029, 0.027]
+    mass: 0.10
+    mount: {x: 0.135, z: 0.035, pitch_down_deg: 30}   # assumed: front edge of the top plate
+    fovy_deg: 65
+    resolution: [640, 400]   # width, height (half native)
+  src: camera from JETSON_AUTONOMY_PLAN.md; everything else assumed
+
+gait:
+  step_height: 0.030   # foot lift during swing (firmware default 30 mm, max 50)
+  min_foot_gap: 0.040  # neighbouring feet must stay this far apart
+  stride_max: 0.12     # largest stride tried in the gait sweep (firmware caps stroke at 80 mm per axis)
+
+contact:
+  friction: 0.8        # foot sensor tip on hard floor. The robot's geoms get contact priority, so this
+                       # holds on every surface (MuJoCo otherwise takes the larger of the two). low
+  # Contact softness: MuJoCo default solref 0.02 s = 0.24 mm sinkage per standing foot. A rubber
+  # sensor tip probably gives more (0.04 s = 0.6 mm, 0.06 s = 1.0 mm), and it changes landing
+  # timing as much as servo delay does. Open: ask the builder (Scene.foot_timeconst). low
+
+sensors:
+  # What the robot reads, at the rates its firmware reads it (sim/sensors.py). Rates and
+  # resolutions are firmware facts (commit in source); sensor gains and contact thresholds
+  # are ours until the builder's calibration values exist (theirs default to 0 = uncalibrated).
+  servo:
+    position_ticks: 4096        # per turn (0.088 deg). cad
+    position_hz: 50             # all servos each dxlTask cycle (period_ms::kDxl = 20). cad
+    load_round_robin: 18        # load is read for one servo per dxl cycle -> each every 0.36 s. cad
+    load_units: 1000            # present_load: +-1000 = +-100% of max torque, inferred (no current sensor). cad
+    load_noise: 0.03            # fraction of stall torque, rms. low
+  foot:
+    # Robotic Finger Sensor v2 per foot through a TCA9548A mux: VCNL4040 proximity + LPS25HB
+    # pressure under rubber. Polled by the i2c task at 50 Hz (period_ms::kI2c = 20). cad
+    poll_hz: 50
+    pressure_odr_hz: 12.5       # LPS25HB CTRL_REG1 ODR as configured in finger_sensor.cpp. cad
+    pressure_counts_per_hpa: 4096  # LPS25HB datasheet. cad
+    pressure_hpa_per_n: 0.5     # rubber-encased sensor sensitivity to foot force. low
+    pressure_noise_hpa: 0.02    # rms incl. rubber creep. low
+    proximity_full_counts: 20000   # VCNL4040 16-bit reading with the foot on the ground. low
+    proximity_d0_mm: 8.0        # counts fall as (d0 / (d + d0))^2 with distance d below the foot. low
+    proximity_noise: 50         # counts rms. low
+    # contact state machine (firmware ContactParams defaults; thresholds ours, as forces/distances)
+    debounce: 2                 # consecutive polls to assert TOUCH / LOADED / RELEASE. cad
+    stale_ms: 200               # cad
+    near_mm: 10                 # proximity NEAR below this height. Must sit well under the swing
+                                # height, or a low swing never reads RELEASE. low
+    touch_n: 1.5                # pressure delta for TOUCH. low (standing ~8.6 N per foot)
+    load_n: 4.0                 # pressure delta for LOADED. low
+  imu:
+    present: unknown            # not in the builder's README; sim offers it only when asked
+    tilt_bias_deg: 0.5          # roll/pitch from gravity: sigma of a fixed per-run bias (cheap
+                                # MEMS IMU after level calibration). low
+    gyro_bias_dps: 0.3          # sigma of a fixed per-run rate bias per axis, deg/s (MEMS after
+                                # start-up calibration; drifts heading ~18 deg/min uncorrected). low
+    gyro_noise_dps: 0.6         # white rate noise per sample, deg/s rms. low
+    accel_bias: 0.05            # m/s^2, sigma of a fixed per-run bias per axis. low
+    accel_noise: 0.08           # m/s^2 rms per sample. low
+  depth:                        # head depth camera (Gemini 336, active stereo). All low: datasheet
+                                # class figures, not measured on this unit.
+    sigma_k: 0.004              # range noise sigma = k * z^2 (m, z in m): ~0.8% at 2 m, 1 mm at 0.5 m
+    blob_px: 4                  # noise is correlated over blobs this many pixels wide (stereo window)
+    flying_frac: 0.5            # share of depth-edge pixels (>2 cm jump) that read a mix of both sides
+    dropout: 0.02               # share of pixels with no depth
+    min_range: 0.10             # m, nothing closer reads
+    latency: 0.06               # s from exposure to the frame reaching the mapper (stereo matching,
+                                # USB, driver). Assumed; measure on the robot (device timestamps). low

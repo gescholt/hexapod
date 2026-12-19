@@ -120,7 +120,7 @@ requests; firmware capability, authority, and safety checks remain final.
 | Right gimbal Y | `SW_F` UP | Unassigned |
 | Right gimbal X/Y | `SW_F` CENTER | Shift body Y/X while the left gimbal keeps walking |
 | Right gimbal X/Y | `SW_F` DOWN | Body roll/pitch while the left gimbal keeps walking |
-| Pot 1 | 0..100% | Gait cadence and torque-enable recovery speed |
+| Pot 1 | 0..100% | Gait cadence (120 ms per step at 0%, 80 ms at 50% and above) and torque-enable recovery speed. Above 50% the cadence stays at the 80 ms servo-safe floor, and the stroke is capped (30 mm at 80 ms, 60 mm at 120 ms), so at full stick the lower half of the knob walks fastest |
 | Pot 2 | 0..100% | Body height, `65..150 mm`; center is `132 mm`. Fully down is the belly-near-ground crouch || Encoder 1 | Rotate | Unassigned (stride moved to the NAV1 gait-tune editor) |
 | Encoder 2 | Rotate | Unassigned (step lift moved to the NAV1 gait-tune editor) |
 | `SW_A` | ON | Request arm; ignored while kill/failsafe is active |

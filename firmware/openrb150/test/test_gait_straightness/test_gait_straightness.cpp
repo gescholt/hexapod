@@ -150,7 +150,9 @@ void runStraightWalk(uint8_t gait_wire_id, double& lateral_mm,
 void test_tripod_forward_walk_is_straight() {
   double lat, fwd, yaw;
   runStraightWalk(2, lat, fwd, yaw);  // tripod
-  TEST_ASSERT_TRUE_MESSAGE(fwd > 3000.0, "expected >3 m of forward travel");
+  // 0.6 forward at 80 ms per step is above the servo-safe stroke cap
+  // (gait_engine.h: 30 mm at 80 ms), so the walk runs at 0.5: ~3 m, not 3.6.
+  TEST_ASSERT_TRUE_MESSAGE(fwd > 2500.0, "expected >2.5 m of forward travel");
   TEST_ASSERT_TRUE_MESSAGE(fabs(lat) < 2.0,
                            "commanded walk drifts laterally >2 mm per ~3.6 m");
   TEST_ASSERT_TRUE_MESSAGE(fabs(yaw) < 0.05,

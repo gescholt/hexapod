@@ -46,6 +46,32 @@ constexpr float kMaxLegRadiusMm = 257.3f;
 constexpr float kMinStepPeriodMs = 60.0f;
 constexpr float kNeutralStepPeriodMs = 80.0f;
 constexpr float kMaxStepPeriodMs = 120.0f;
+// Servo-safe walking envelope, from the MuJoCo sim with this gait pipeline in
+// the loop (mujoco_simulation/analysis/speed_cap.py; tripod, 60 mm stride,
+// 30 mm lift, MX-28 with the arming motion profile). Pass = servo stall in at
+// most 2% of steps and a 5th-percentile static margin of at least 30 mm.
+//  - Below 80 ms per step the 30 mm swing lift alone saturates the servos and
+//    the robot loses static support even at a 0.1 command (stock servos fail
+//    below ~70 ms too). The step period never goes below this floor; the speed
+//    knob's range from 80 down to kMinStepPeriodMs is therefore inert.
+//  - Between 80 and 120 ms the largest translation stroke that passes grows
+//    from 30 to 60 mm per step (0.5 -> 1.0 of the 60 mm stride, in every
+//    direction). When a command's translation exceeds that, the whole twist
+//    (translation and yaw) is scaled, so a curve keeps its radius and only
+//    slows down; a pure turn has no translation and passes at full command.
+constexpr float kSafeMinStepPeriodMs = 80.0f;
+constexpr float kStrokeCapAtSafeMinMm = 30.0f;   // at kSafeMinStepPeriodMs
+constexpr float kStrokeCapAtMaxPeriodMm = 60.0f;  // at kMaxStepPeriodMs
+// Largest translation stroke (mm per step, |(vx, vy)| x stride) allowed at a
+// step period, linear between the two measured ends.
+inline float translationStrokeCapMm(float step_period_ms) {
+  float u = (step_period_ms - kSafeMinStepPeriodMs) /
+            (kMaxStepPeriodMs - kSafeMinStepPeriodMs);
+  if (u < 0.0f) u = 0.0f;
+  if (u > 1.0f) u = 1.0f;
+  return kStrokeCapAtSafeMinMm +
+         (kStrokeCapAtMaxPeriodMm - kStrokeCapAtSafeMinMm) * u;
+}
 // BodyCommandShaper owns acceleration/deceleration. The gait engine receives
 // an already-shaped twist and keeps only this small neutral threshold so
 // imperceptible transport residue cannot make the feet bob in place.
@@ -127,6 +153,11 @@ class GaitEngine {
   config::GaitId gait() const { return gait_; }
   float phase() const { return phase_; }
   float dutyFactor() const;
+  // Step period actually used (ms), after the kSafeMinStepPeriodMs floor.
+  float stepPeriodMs() const;
+  // Factor (0, 1] applied to the whole twist this tick so the translation
+  // stroke stays within translationStrokeCapMm(); 1 when the cap is idle.
+  float twistScale() const { return twist_scale_; }
   void nominalFoot(uint8_t leg, float& x, float& y, float& z) const {
     homeFoot(leg, x, y, z);
   }
@@ -149,7 +180,6 @@ class GaitEngine {
   void homeFoot(uint8_t leg, float& x, float& y, float& z) const;
   void footAt(uint8_t leg, float longitudinal, float lift_fraction,
               float& x, float& y, float& z) const;
-  float stepPeriodMs() const;
 
   config::GaitId gait_ = config::GaitId::Stand;
   float phase_ = 0.0f;
@@ -167,6 +197,7 @@ class GaitEngine {
   float speed_target_ = 0.5f;
   bool params_seeded_ = false;
   BodyTwist twist_;  // already-shaped command from ControllerCore
+  float twist_scale_ = 1.0f;  // servo-safe stroke cap, see update()
 };
 
 }  // namespace gait

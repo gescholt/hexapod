@@ -1072,6 +1072,50 @@ def contact_calibrate(
         client.stop()
 
 
+@contact_app.command("suggest")
+def contact_suggest(
+    air: Path = typer.Argument(
+        ..., exists=True, file_okay=False, help="Session: robot on a stand, feet still in the air."
+    ),
+    stand: Path = typer.Argument(
+        ..., exists=True, file_okay=False, help="Session: robot standing on all six feet."
+    ),
+    apply: bool = typer.Option(
+        False, "--apply", help="Send the suggestions to the live estimator (not saved)."
+    ),
+    port: Optional[str] = _PORT,
+    baud: int = _BAUD,
+) -> None:
+    """Suggest near/touch/load thresholds per foot from two i2c_sensors_raw sessions."""
+    from data.contact_calibration import raw_feet, render_thresholds, suggest_thresholds
+
+    rows = suggest_thresholds(*raw_feet(SessionReplay(air)), *raw_feet(SessionReplay(stand)))
+    typer.echo(render_thresholds(rows))
+    good = [r for r in rows if r.ok]
+    if not apply:
+        if good:
+            typer.echo(
+                "\n--apply sets these live for a test walk; save them in the companion's "
+                "Robot Config > Foot sensor calibration."
+            )
+        return
+    if not good:
+        _err("no foot has a suggestion to apply.")
+        raise typer.Exit(code=1)
+    client = _connect(port, baud)
+    try:
+        for r in good:
+            res = client.contact_set_thresholds(r.foot, r.near, r.touch, r.load)
+            ok = res is not None and res.ok
+            typer.secho(
+                f"foot {r.foot}: {'applied' if ok else 'REJECTED'}",
+                fg=typer.colors.GREEN if ok else typer.colors.RED,
+            )
+    finally:
+        client.stop()
+    typer.echo("Live only: save them in Robot Config > Foot sensor calibration to keep them.")
+
+
 # --- passive pose ---------------------------------------------------------
 
 passive_app = typer.Typer(help="Torque-off passive pose streaming.")

@@ -20,6 +20,12 @@ Controllers (all straight along +x, like analysis/terrain_walk.py):
   fw_apex    + swing apex per foot (lift enough to clear what the swing passes over)
   cam_apex   fw_apex with the planner on the head camera's TerrainMap instead of the truth
   executor   the full step executor + camera planner (terrain_walk "camera"): the upper bound
+  cam_odom_imu  cam_apex through the robot's own pose: leg odometry + IMU tilt (no line hold)
+  cam_ekf       cam_apex through PoseEKF (feet, gyro heading, gravity tilt)
+  executor_ekf  the executor with PoseEKF (terrain_walk "ekf")
+
+    uv run python analysis/touchdown_offsets.py --controllers cam_apex cam_odom_imu cam_ekf executor \
+        executor_ekf --out results/touchdown_offsets_pose.csv          # own-pose check, ~90 s
 
 The offset controllers use the true pose and hold the line with it (hexapod.follow.LineHold,
 as the executor's camera mode does): on the robot both come from the Jetson. Plans run at
@@ -43,9 +49,11 @@ from analysis.terrain_walk import OFF_COURSE, PAST, TIP_DEG
 from analysis.terrain_walk import make_policy as terrain_policy
 from hexapod.follow import LineHold
 from hexapod.kinematics import Geometry, body_to_leg, leg_ik, stance_feet
+from hexapod.pose import LegOdometry, PoseEKF, tilt_from_quat
 from sim.firmware_gait import DIVISOR, ORIGIN, STEPS, leg_state, yaw_travel
 from sim.footholds import (
     LINK_LATENCY,
+    ODOM_POSE_SIGMA,
     PLAN_HZ,
     CameraMapper,
     FootholdPlanner,
@@ -54,20 +62,26 @@ from sim.footholds import (
 from sim.rollout import CTRL_HZ, Tilt, rollout, tilt_deg
 from sim.runner import run_many, write_rows
 from sim.scene import Scene, features, model
+from sim.sensors import Sensors
 
 P = yaml.safe_load((ROOT / "model" / "params.yaml").read_text())
 G = Geometry.load()
 HOME = stance_feet(G, P["stance"]["foot_reach"], P["stance"]["body_height"])
 
 WORLDS = ("flat", "slats", "rough", "rubble", "stones", "stones_hard", "stairs")
-CONTROLLERS = ("fw", "fw_xy", "fw_xyz", "fw_apex", "cam_apex", "executor")
-MODE = {"fw": None, "fw_xy": "xy", "fw_xyz": "xyz", "fw_apex": "apex", "cam_apex": "apex"}
+CONTROLLERS = ("fw", "fw_xy", "fw_xyz", "fw_apex", "cam_apex", "cam_odom_imu", "cam_ekf", "executor",
+               "executor_ekf")
+MODE = {"fw": None, "fw_xy": "xy", "fw_xyz": "xyz", "fw_apex": "apex", "cam_apex": "apex",
+        "cam_odom_imu": "apex", "cam_ekf": "apex"}
+POSE = {"cam_odom_imu": "odom_imu", "cam_ekf": "ekf"}      # the rest: the true pose
 TAU = 0.120            # s per step: the slowest firmware setting (speed knob at 0)
 STRIDE = 0.060         # m, firmware default
 STEP_H = 0.030         # m, firmware default
 MAX_OFFSET = 0.050     # m, per axis: what the message allows
 SWING_LOCK = 0.6       # fraction of the swing after which a leg keeps its target
 HEIGHT_RATE = 0.05     # m/s, body height follows the planted feet at most this fast
+PLANT_LAG = 0.04       # s, commanded gait phase -> where the servos are (sim: bus + profile; fit on the robot)
+PLANT_MARGIN = 0.0     # step periods trimmed off each end of the stance (a tripod has only 3 feet down: trimming starves the fit)
 YAW = lambda d: np.arctan2(2 * (d.qpos[3] * d.qpos[6] + d.qpos[4] * d.qpos[5]),
                            1 - 2 * (d.qpos[5] ** 2 + d.qpos[6] ** 2))
 
@@ -98,13 +112,27 @@ class Touchdown:
 class OffsetPolicy:
     """Firmware tripod + per-leg touchdown offsets (mode None: no offsets, the robot today)."""
 
-    def __init__(self, scene: Scene, vx: float, mode: str | None, source: str = "truth"):
-        self.mode, self.vx = mode, vx
+    def __init__(self, scene: Scene, vx: float, mode: str | None, source: str = "truth", pose: str = "true"):
+        """pose: "true" (the simulator's), "odom_imu" (hexapod.pose.LegOdometry with IMU tilt) or
+        "ekf" (PoseEKF: feet, gyro heading, gravity tilt). Own-pose modes build the camera map
+        with that pose (and its frame-to-frame noise) and plan through it; nothing from the
+        truth after the start. Line hold as in terrain_walk: on for the true pose and ekf,
+        off for odom_imu (its heading comes from the feet and cannot see a slip-turn)."""
+        assert pose in ("true", "odom_imu", "ekf"), pose
+        self.mode, self.vx, self.pose_src = mode, vx, pose
         self.m = model(scene)
-        self.mapper = CameraMapper(self.m, seed=scene.seed) if mode and source == "camera" else None
+        kw = {"pose_sigma": ODOM_POSE_SIGMA} if pose != "true" else {}
+        self.mapper = CameraMapper(self.m, seed=scene.seed, **kw) if mode and source == "camera" else None
         terrain = self.mapper.map if self.mapper else TerrainHeight(scene.world, scene.seed) if mode else None
         self.planner = FootholdPlanner(terrain) if terrain is not None else None
-        self.hold = LineHold() if mode else None
+        self.hold = LineHold() if mode and pose != "odom_imu" else None
+        self.sens = Sensors(self.m, seed=scene.seed, imu=True) if pose != "true" else None
+        self.est = LegOdometry(G) if pose == "odom_imu" else PoseEKF(G) if pose == "ekf" else None
+        self.odom = np.zeros(3)                        # dead reckoning from the commanded twist (x, y, yaw)
+        self.body_z = None
+        self.est_pose = None
+        self.q_t, self.t_upd, self.gyro = -1.0, None, []
+        self.err_max = 0.0
         self.t_gait = 0.0
         self.h = 0.0                                   # ground level the body rides above (world z)
         self.cur = [Touchdown(z=0.0) for _ in range(6)]       # placement of the current/last stance
@@ -139,8 +167,47 @@ class OffsetPolicy:
         return bool(np.all(q >= lim[:, 0]) and np.all(q <= lim[:, 1]))
 
     # --- planning ------------------------------------------------------------
+    def _hub_yaw(self, d) -> tuple[np.ndarray, float]:
+        """The pose the controller works with: true, or its own estimate."""
+        if self.est is None:
+            return d.qpos[:2].copy(), float(YAW(d))
+        p = self.est_pose
+        return p.t[:2].copy(), float(p.rpy[2])
+
+    def _planted(self) -> list[int]:
+        """Legs whose feet are planted and still, from the gait phase the servos are at
+        (commanded phase minus PLANT_LAG), with PLANT_MARGIN of a step period trimmed at
+        each end of the stance (the foot is still settling or about to lift)."""
+        tg = self.t_gait - PLANT_LAG
+        return [i for i in range(6) if 2.0 + PLANT_MARGIN <= rho(i, tg) <= 6.0 - PLANT_MARGIN]
+
+    def _estimate(self, t: float, d) -> None:
+        """Sensors -> own pose estimate, at each new servo position read."""
+        obs = self.sens.update(d)
+        if obs.gyro is not None:
+            self.gyro.append(obs.gyro)
+        if self.body_z is None:
+            self.body_z = float(d.qpos[2])             # start height: the one thing taken from the start state
+        if obs.q_t != self.q_t:
+            self.q_t = obs.q_t
+            down = self._planted()
+            tilt = tilt_from_quat(obs.quat) if obs.quat is not None else None
+            bz = self.body_z + self.h
+            if isinstance(self.est, PoseEKF):
+                dt_u = 0.0 if self.t_upd is None else t - self.t_upd
+                gyro = np.mean(self.gyro, axis=0) if self.gyro else None
+                self.est_pose = self.est.update(obs.q, down, self.odom, bz, tilt, gyro, dt_u)
+                self.gyro, self.t_upd = [], t
+            else:
+                self.est_pose = self.est.update(obs.q, down, self.odom, bz, tilt)
+        if self.est_pose is not None and obs.quat is not None:
+            self.est_pose = self.est_pose.with_tilt(tilt_from_quat(obs.quat))
+        self.obs_q = obs.q
+        if self.est_pose is not None:
+            self.err_max = max(self.err_max, float(np.hypot(*(self.est_pose.t[:2] - d.qpos[:2]))))
+
     def _plan(self, t: float, d, tw) -> None:
-        hub, yaw = d.qpos[:2].copy(), YAW(d)
+        hub, yaw = self._hub_yaw(d)
         c, s = np.cos(yaw), np.sin(yaw)
         R = np.array([[c, -s], [s, c]])
         v_body = np.array([tw[0], tw[1]]) * STRIDE / (DIVISOR * TAU)
@@ -178,12 +245,22 @@ class OffsetPolicy:
     # --- control tick --------------------------------------------------------
     def __call__(self, t: float, d) -> np.ndarray:
         dt = 1.0 / CTRL_HZ
+        if self.est is not None:
+            self._estimate(t, d)
         cmd = np.array([self.vx, 0.0, 0.0])
         if self.hold is not None:
-            cmd = self.hold(cmd, (d.qpos[0], d.qpos[1], YAW(d)))
+            hub, yaw = self._hub_yaw(d)
+            cmd = self.hold(cmd, (hub[0], hub[1], yaw))
         tw = self._norm(cmd)
+        v = np.array([tw[0], tw[1]]) * STRIDE / (DIVISOR * TAU)
+        c, s_ = np.cos(self.odom[2]), np.sin(self.odom[2])
+        self.odom += dt * np.array([c * v[0] - s_ * v[1], s_ * v[0] + c * v[1],
+                                    tw[2] * yaw_travel(STRIDE) / (DIVISOR * TAU)])
         if self.mapper is not None:
-            self.mapper.update(t, d)
+            if self.est is None:
+                self.mapper.update(t, d)
+            else:
+                self.mapper.update(t, d, self.est_pose, self.obs_q)
         if self.planner is not None and t >= self.next_plan - 1e-9:
             self._plan(t, d, tw)
             self.next_plan += 1.0 / PLAN_HZ
@@ -248,7 +325,10 @@ class OffsetPolicy:
 def make(scene: Scene, vx: float, controller: str):
     if controller == "executor":
         return terrain_policy(scene, vx, "camera")
-    return OffsetPolicy(scene, vx, MODE[controller], "camera" if controller.startswith("cam") else "truth")
+    if controller == "executor_ekf":
+        return terrain_policy(scene, vx, "ekf")
+    return OffsetPolicy(scene, vx, MODE[controller], "camera" if controller.startswith("cam") else "truth",
+                        POSE.get(controller, "true"))
 
 
 def evaluate(job: tuple) -> dict:
@@ -277,6 +357,8 @@ def evaluate(job: tuple) -> dict:
         row.update(touchdowns=st["touchdowns"], planned=st["planned"], unreach=st["unreach"],
                    off_mean_mm=round(1000 * st["off_sum"] / max(st["planned"], 1), 1),
                    off_max_mm=round(1000 * st["off_max"], 1))
+        if pol.est is not None:
+            row["pose_err_max_mm"] = round(1000 * pol.err_max, 1)
     else:
         ex = pol.executor
         row.update(planned=ex.counts.get("planned"), misses=ex.counts.get("misses"))

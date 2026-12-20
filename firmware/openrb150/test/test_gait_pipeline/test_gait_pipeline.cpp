@@ -680,12 +680,88 @@ void test_default_forward_walk_takes_real_steps() {
       if (z > max_z[leg]) max_z[leg] = z;
     }
   }
+  // Speed 255 runs at the 80 ms servo-safe floor, where the stroke cap is
+  // 30 mm (gait_engine.h): the capped stroke survives (no reach-limit
+  // collapse) and the swing lift keeps the full configured step height.
   for (uint8_t leg = 0; leg < kNumLegs; ++leg) {
-    // The full 60 mm commanded stroke survives (no reach-limit collapse).
-    TEST_ASSERT_TRUE(max_y[leg] - min_y[leg] >= 40.0f);
-    // Swing lift reaches the configured 30 mm step height.
+    TEST_ASSERT_TRUE(max_y[leg] - min_y[leg] >= 25.0f);
+    TEST_ASSERT_TRUE(max_y[leg] - min_y[leg] <= 32.0f);
     TEST_ASSERT_TRUE(max_z[leg] - min_z[leg] >= 25.0f);
   }
+}
+
+// Stroke (max - min body Y) of every leg over two cycles of a forward walk.
+static void forwardStrokes(uint8_t speed_x255, float vy, float strokes[]) {
+  RobotConfig cfg = defaultCfg();
+  GaitPipeline pipe(cfg);
+  pipe.setGait(GaitId::Tripod);
+  pipe.setParams(132, 60, 30, 159, speed_x255);
+  pipe.setTwist(0.0f, vy, 0.0f);
+  PipelineOutput out;
+  for (int i = 0; i < 100; ++i) pipe.update(10, out);
+  float min_y[kNumLegs], max_y[kNumLegs];
+  for (uint8_t leg = 0; leg < kNumLegs; ++leg) {
+    min_y[leg] = 1e9f;
+    max_y[leg] = -1e9f;
+  }
+  for (int i = 0; i < 400; ++i) {
+    pipe.update(10, out);
+    for (uint8_t leg = 0; leg < kNumLegs; ++leg) {
+      float x, y, z;
+      TEST_ASSERT_TRUE(emittedFootBody(cfg, out, leg, x, y, z));
+      if (y < min_y[leg]) min_y[leg] = y;
+      if (y > max_y[leg]) max_y[leg] = y;
+    }
+  }
+  for (uint8_t leg = 0; leg < kNumLegs; ++leg) strokes[leg] = max_y[leg] - min_y[leg];
+}
+
+void test_step_period_never_below_servo_safe_floor() {
+  RobotConfig cfg = defaultCfg();
+  GaitPipeline pipe(cfg);
+  pipe.setGait(GaitId::Tripod);
+  pipe.setParams(132, 60, 30, 159, 255);
+  PipelineOutput out;
+  for (int i = 0; i < 200; ++i) pipe.update(10, out);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, gait::kSafeMinStepPeriodMs,
+                           pipe.engine().stepPeriodMs());
+  pipe.setParams(132, 60, 30, 159, 0);
+  for (int i = 0; i < 400; ++i) pipe.update(10, out);
+  TEST_ASSERT_FLOAT_WITHIN(0.5f, gait::kMaxStepPeriodMs,
+                           pipe.engine().stepPeriodMs());
+}
+
+void test_stroke_cap_follows_step_period() {
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 30.0f, gait::translationStrokeCapMm(60.0f));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 30.0f, gait::translationStrokeCapMm(80.0f));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 45.0f, gait::translationStrokeCapMm(100.0f));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.0f, gait::translationStrokeCapMm(120.0f));
+}
+
+void test_slow_full_forward_keeps_full_stroke_and_fast_is_capped() {
+  float slow[kNumLegs], fast[kNumLegs], small[kNumLegs];
+  forwardStrokes(0, 1.0f, slow);     // 120 ms: cap 60 mm = the whole stride
+  forwardStrokes(128, 1.0f, fast);   // 80 ms: cap 30 mm
+  forwardStrokes(128, 0.4f, small);  // 80 ms, 24 mm stroke: under the cap
+  for (uint8_t leg = 0; leg < kNumLegs; ++leg) {
+    TEST_ASSERT_TRUE(slow[leg] >= 50.0f);
+    TEST_ASSERT_FLOAT_WITHIN(3.0f, 0.5f * slow[leg], fast[leg]);
+    TEST_ASSERT_FLOAT_WITHIN(3.0f, 0.4f * slow[leg], small[leg]);
+  }
+}
+
+void test_stroke_cap_spares_pure_turns_and_scales_curves_whole() {
+  RobotConfig cfg = defaultCfg();
+  GaitPipeline pipe(cfg);
+  pipe.setGait(GaitId::Tripod);
+  pipe.setParams(132, 60, 30, 159, 128);
+  pipe.setTwist(0.0f, 0.0f, 1.0f);
+  PipelineOutput out;
+  for (int i = 0; i < 100; ++i) pipe.update(10, out);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, 1.0f, pipe.engine().twistScale());
+  pipe.setTwist(0.0f, 1.0f, 1.0f);
+  for (int i = 0; i < 10; ++i) pipe.update(10, out);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, pipe.engine().twistScale());
 }
 
 void test_full_rc_stride_uses_meaningful_coxa_range_on_every_leg() {
@@ -781,6 +857,10 @@ int main(int, char**) {
   RUN_TEST(test_body_pose_neutral_restores_walk_path);
   RUN_TEST(test_extreme_body_pose_is_reach_limited_not_unreachable);
   RUN_TEST(test_default_forward_walk_takes_real_steps);
+  RUN_TEST(test_step_period_never_below_servo_safe_floor);
+  RUN_TEST(test_stroke_cap_follows_step_period);
+  RUN_TEST(test_slow_full_forward_keeps_full_stroke_and_fast_is_capped);
+  RUN_TEST(test_stroke_cap_spares_pure_turns_and_scales_curves_whole);
   RUN_TEST(test_full_rc_stride_uses_meaningful_coxa_range_on_every_leg);
   RUN_TEST(test_body_pose_overlay_keeps_gait_stepping);
   return UNITY_END();

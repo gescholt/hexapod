@@ -268,6 +268,33 @@ void test_leg_state_empty() {
   TEST_ASSERT_EQUAL_UINT8(0, out[0]);
 }
 
+void test_imu_layout_fresh() {
+  protocol::ImuTelemetryInput imu{true, true, 3, -150, 275, -17999, 1000};
+  uint8_t out[16] = {};
+  const uint16_t n = protocol::encodeImu(imu, 1040, 250, out);
+  TEST_ASSERT_EQUAL_UINT16(10, n);
+  TEST_ASSERT_EQUAL_UINT8(0x03, out[0]);  // present | fresh
+  TEST_ASSERT_EQUAL_UINT8(3, out[1]);
+  TEST_ASSERT_EQUAL_INT16(-150, static_cast<int16_t>(out[2] | (out[3] << 8)));
+  TEST_ASSERT_EQUAL_INT16(275, static_cast<int16_t>(out[4] | (out[5] << 8)));
+  TEST_ASSERT_EQUAL_INT16(-17999, static_cast<int16_t>(out[6] | (out[7] << 8)));
+  TEST_ASSERT_EQUAL_UINT16(40, static_cast<uint16_t>(out[8] | (out[9] << 8)));
+}
+
+void test_imu_stale_and_absent() {
+  protocol::ImuTelemetryInput imu{true, true, 1, 0, 0, 0, 1000};
+  uint8_t out[16] = {};
+  protocol::encodeImu(imu, 1300, 250, out);  // 300 ms old: present, not fresh
+  TEST_ASSERT_EQUAL_UINT8(0x01, out[0]);
+  TEST_ASSERT_EQUAL_UINT16(300, static_cast<uint16_t>(out[8] | (out[9] << 8)));
+  protocol::encodeImu(imu, 1000 + 100000, 250, out);  // age saturates
+  TEST_ASSERT_EQUAL_UINT16(0xFFFF, static_cast<uint16_t>(out[8] | (out[9] << 8)));
+  protocol::ImuTelemetryInput none{false, false, 0, 0, 0, 0, 0};
+  protocol::encodeImu(none, 5000, 250, out);
+  TEST_ASSERT_EQUAL_UINT8(0x00, out[0]);
+  TEST_ASSERT_EQUAL_UINT16(0xFFFF, static_cast<uint16_t>(out[8] | (out[9] << 8)));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_servo_status_layout);
@@ -278,5 +305,7 @@ int main(int, char**) {
   RUN_TEST(test_servo_goals_maintenance_layout);
   RUN_TEST(test_leg_state_layout);
   RUN_TEST(test_leg_state_empty);
+  RUN_TEST(test_imu_layout_fresh);
+  RUN_TEST(test_imu_stale_and_absent);
   return UNITY_END();
 }

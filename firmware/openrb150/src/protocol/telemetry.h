@@ -41,9 +41,10 @@ enum class StreamId : uint8_t {
   RcDiagnostics = 11,    // raw CRSF ticks + frame health + link stats (a8n)
   HilStatus = 12,        // immutable HIL guard counters + last blocked goals
   Benchmark = 13,        // build-gated task/motion timing metrics
+  Imu = 14,              // BNO085 orientation + calibration + sample age
 };
 
-constexpr uint8_t kNumStreams = 14;
+constexpr uint8_t kNumStreams = 15;
 
 // Telemetry frame msg-id base: a telemetry frame for StreamId s uses header
 // msg_id = kTelemetryFrameMsgBase + s. Chosen above the command ranges

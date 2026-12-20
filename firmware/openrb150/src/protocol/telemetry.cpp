@@ -22,6 +22,7 @@ constexpr uint16_t kMaxRate[kNumStreams] = {
     50,   // RcDiagnostics
     10,   // HilStatus
     10,   // Benchmark
+    20,   // Imu (the BNO085 rotation vector runs at 20 Hz)
 };
 
 inline uint16_t readU16(const uint8_t* p) {

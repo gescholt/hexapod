@@ -104,4 +104,20 @@ bool servoLimitParams(TableKind table, LogicalParam& min_param,
   }
 }
 
+uint8_t defaultMotionProfile(TableKind table,
+                             ProfileWrite out[kMotionProfileWrites]) {
+  switch (table) {
+    case TableKind::Mx28Legacy:
+      out[0] = {LogicalParam::MovingSpeed, kProfileLegacyMovingSpeed};
+      out[1] = {LogicalParam::GoalAcceleration, kProfileLegacyGoalAcceleration};
+      return 2;
+    case TableKind::Mx28V2:
+      out[0] = {LogicalParam::ProfileVelocity, kProfileV2Velocity};
+      out[1] = {LogicalParam::ProfileAcceleration, kProfileV2Acceleration};
+      return 2;
+    default:
+      return 0;
+  }
+}
+
 }  // namespace dxl

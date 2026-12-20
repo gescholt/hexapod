@@ -246,14 +246,14 @@ void GaitEngine::footAt(uint8_t leg, float longitudinal,
   // full cycle at full yaw stick. Phoenix Mark III used a fixed 32 deg; that
   // moved corner feet ~2.4x the translation stride at the old 60 mm default
   // and saturated the reach limiter, so the stroke is tunable (default 20 deg)
-  // instead of being derived from stride.
-  const float yaw = twist_.wz * yaw_stroke_rad_ * longitudinal;
+  // instead of being derived from stride. The servo-safe twist scale applies
+  // to yaw too so a curve keeps its radius when the stroke cap engages.
+  const float yaw = twist_.wz * twist_scale_ * yaw_stroke_rad_ * longitudinal;
   const float cosine = cosf(yaw);
   const float sine = sinf(yaw);
-  x = home_x * cosine - home_y * sine +
-      twist_.vx * stride_mm_ * longitudinal;
-  y = home_x * sine + home_y * cosine +
-      twist_.vy * stride_mm_ * longitudinal;
+  const float travel = stride_mm_ * twist_scale_ * longitudinal;
+  x = home_x * cosine - home_y * sine + twist_.vx * travel;
+  y = home_x * sine + home_y * cosine + twist_.vy * travel;
   // Swing clearance is a gait parameter, not a function of stick deflection:
   // a small travel command still gets the full configured step height so slow
   // walking never drags feet (Phoenix keeps LegLiftHeight fixed the same way).
@@ -297,11 +297,14 @@ float GaitEngine::stepPeriodMs() const {
   const float slow = static_cast<float>(step_period_slow_ms_);
   const float fast = static_cast<float>(step_period_fast_ms_);
   const float neutral = slow - (slow - fast) * (2.0f / 3.0f);
+  float period;
   if (speed_ <= kNeutralSpeed) {
-    return slow - (slow - neutral) * (speed_ / kNeutralSpeed);
+    period = slow - (slow - neutral) * (speed_ / kNeutralSpeed);
+  } else {
+    period = neutral - (neutral - fast) *
+                           ((speed_ - kNeutralSpeed) / (1.0f - kNeutralSpeed));
   }
-  return neutral -
-         (neutral - fast) * ((speed_ - kNeutralSpeed) / (1.0f - kNeutralSpeed));
+  return period < kSafeMinStepPeriodMs ? kSafeMinStepPeriodMs : period;
 }
 
 void GaitEngine::update(uint32_t dt_ms, GaitOutput& out) {
@@ -361,8 +364,16 @@ void GaitEngine::update(uint32_t dt_ms, GaitOutput& out) {
     return;
   }
 
+  // Servo-safe stroke cap (gait_engine.h): scale the whole twist so the
+  // direction of travel and the curve radius are kept.
+  const float step_period_ms = stepPeriodMs();
+  const float stroke_mm =
+      stride_mm_ * sqrtf(twist_.vx * twist_.vx + twist_.vy * twist_.vy);
+  const float cap_mm = translationStrokeCapMm(step_period_ms);
+  twist_scale_ = stroke_mm > cap_mm ? cap_mm / stroke_mm : 1.0f;
+
   const MarkIiiGait& gait = gaitDefinition(gait_);
-  gait_step_phase_ += static_cast<float>(dt_ms) / stepPeriodMs();
+  gait_step_phase_ += static_cast<float>(dt_ms) / step_period_ms;
   while (gait_step_phase_ >= static_cast<float>(gait.steps)) {
     gait_step_phase_ -= static_cast<float>(gait.steps);
   }

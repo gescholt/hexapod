@@ -1120,7 +1120,8 @@ uint16_t buildTelemetry(protocol::StreamId stream, uint8_t* p,
         const sensors::LegContactState& f = g_footState[i];
         p[o++] = static_cast<uint8_t>(f.state);
         p[o++] = f.confidence;
-        o += put16(&p[o], static_cast<uint16_t>(f.pressure_delta));
+        o += put16(&p[o], static_cast<uint16_t>(
+                              sensors::saturateDeltaI16(f.pressure_delta)));
       }
       break;
     }
@@ -1261,6 +1262,22 @@ uint16_t buildTelemetry(protocol::StreamId stream, uint8_t* p,
       p[o++] = ls.down_rssi;
       p[o++] = ls.down_link_quality;
       p[o++] = static_cast<uint8_t>(ls.down_snr);
+      break;
+    }
+    case StreamId::Imu: {
+      ImuSnapshot imu;
+      taskENTER_CRITICAL();
+      imu = g_imuSnapshot;
+      taskEXIT_CRITICAL();
+      protocol::ImuTelemetryInput in;
+      in.present = imu.present;
+      in.valid = imu.valid;
+      in.calibration = imu.calibration;
+      in.roll_cdeg = imu.roll_cdeg;
+      in.pitch_cdeg = imu.pitch_cdeg;
+      in.yaw_cdeg = imu.yaw_cdeg;
+      in.sample_ms = imu.sample_ms;
+      o = protocol::encodeImu(in, now_ms, kImuFreshMs, p);
       break;
     }
     case StreamId::HilStatus: {
@@ -2675,6 +2692,8 @@ void dxlTask(void*) {
   bool arming_event_noted = false;
   bool arming_torque_off_verified = false;
   bool arming_hold_seeded = false;
+  bool arming_profile_applied = false;
+  uint8_t arming_profile_index = 0;
   dxl::ScanCursor arming_discovery_cursor;
   uint32_t arming_status_checked_mask = 0;
   // Sustained dead-bus window before declaring a hard bus fault (lmt.5).
@@ -2721,6 +2740,8 @@ void dxlTask(void*) {
         arming_discovery_finished = false;
         arming_torque_off_verified = false;
         arming_hold_seeded = false;
+        arming_profile_applied = false;
+        arming_profile_index = 0;
         arming_discovery_cursor.begin(1, config::kNumServos);
         arming_status_checked_mask = 0;
         clearServoStatusSnapshot();
@@ -2807,7 +2828,34 @@ void dxlTask(void*) {
             noteError(safety::ErrorCode::DxlWriteFailed, 0,
                       safety::ErrorSeverity::Error, now_ms);
           }
-        } else if (arming_torque_off_verified && !arming_hold_seeded) {
+        } else if (arming_torque_off_verified && !arming_profile_applied) {
+          // Default motion profile (dxl_params.h): one servo per cycle keeps
+          // the bus work bounded (two short RAM writes). A failed write is a
+          // warning, not an arming failure: that servo walks with the stock
+          // step response, as before this profile existed.
+          watchdog::markProgress(16);
+          if (arming_profile_index < g_dxlBus.servoCount()) {
+            const dxl::ServoProfile& profile =
+                g_dxlBus.profile(arming_profile_index);
+            dxl::ProfileWrite writes[dxl::kMotionProfileWrites];
+            const uint8_t n =
+                dxl::defaultMotionProfile(profile.table_kind, writes);
+            for (uint8_t k = 0; k < n; ++k) {
+              dxl::ParamDescriptor d;
+              if (!dxl::paramDescriptor(profile.table_kind, writes[k].param,
+                                        d) ||
+                  !g_dxlBus.writeRegister(profile.id, profile.table_kind,
+                                          d.address, d.length,
+                                          writes[k].value)) {
+                noteError(safety::ErrorCode::DxlWriteFailed, profile.id,
+                          safety::ErrorSeverity::Warning, now_ms);
+              }
+            }
+            ++arming_profile_index;
+          } else {
+            arming_profile_applied = true;
+          }
+        } else if (arming_profile_applied && !arming_hold_seeded) {
           static dxl::GoalTarget arming_hold[config::kNumServos];
           watchdog::markProgress(14);
           arming_hold_seeded =
@@ -2838,6 +2886,8 @@ void dxlTask(void*) {
       arming_discovery_finished = false;
       arming_torque_off_verified = false;
       arming_hold_seeded = false;
+      arming_profile_applied = false;
+      arming_profile_index = 0;
       arming_discovery_cursor.reset();
       arming_status_checked_mask = 0;
       arming_event_noted = false;
@@ -3620,7 +3670,7 @@ void publishStatusSnapshot() {
     s.feet[i].state = static_cast<uint8_t>(f.state);
     s.feet[i].confidence = f.confidence;
     s.feet[i].proximity = f.proximity_raw;
-    s.feet[i].pressure_delta = static_cast<int16_t>(f.pressure_delta);
+    s.feet[i].pressure_delta = sensors::saturateDeltaI16(f.pressure_delta);
     uint8_t flags = 0;
     if (f.near_surface) flags |= 0x01;
     if (f.touch) flags |= 0x02;

@@ -86,6 +86,15 @@ Protocol v0.3 includes the append-only output-disabled HIL observation surface:
   `goal_count` exact `id(u8), tick(i32)` records from the last blocked Sync
   Write.
 
+- Telemetry stream 14, `imu` (maximum 20 Hz, the BNO085 rotation-vector
+  rate), carries `flags(1: bit0 present, bit1 fresh), calibration(1, BNO085
+  accuracy 0..3), roll_cdeg(i16), pitch_cdeg(i16), yaw_cdeg(i16),
+  age_ms(u16)`: 10 bytes. `fresh` means a valid sample at most 250 ms old;
+  `age_ms` is 65535 when saturated or never sampled. A host detects support by
+  the subscribe reply (unknown stream = `BadStream`). Adding the stream also
+  adds one dropped counter to `api_stats`; the Python decoder infers the
+  firmware's stream count from the payload length.
+
 Older decoders retain the original fields. The HIL fields are software
 evidence of a rejected output attempt, not proof that a physical DYNAMIXEL bus
 remained silent; retain board-level rail and packet observations for HIL proof.

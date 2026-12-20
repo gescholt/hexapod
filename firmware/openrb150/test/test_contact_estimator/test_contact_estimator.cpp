@@ -323,6 +323,16 @@ void test_set_enabled_refuses_inverted_thresholds() {
   TEST_ASSERT_FALSE(est.setEnabled(0, true));
 }
 
+void test_saturate_delta_i16_clamps_instead_of_wrapping() {
+  TEST_ASSERT_EQUAL_INT16(0, saturateDeltaI16(0));
+  TEST_ASSERT_EQUAL_INT16(-1200, saturateDeltaI16(-1200));
+  TEST_ASSERT_EQUAL_INT16(32767, saturateDeltaI16(32767));
+  TEST_ASSERT_EQUAL_INT16(32767, saturateDeltaI16(32768));   // cast gives -32768
+  TEST_ASSERT_EQUAL_INT16(32767, saturateDeltaI16(100000));
+  TEST_ASSERT_EQUAL_INT16(-32768, saturateDeltaI16(-32768));
+  TEST_ASSERT_EQUAL_INT16(-32768, saturateDeltaI16(-100000));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_disabled_foot_stays_air);
@@ -340,5 +350,6 @@ int main(int, char**) {
   RUN_TEST(test_capture_baseline_bad_leg_ignored);
   RUN_TEST(test_set_enabled_activates_calibrated_foot);
   RUN_TEST(test_set_enabled_refuses_inverted_thresholds);
+  RUN_TEST(test_saturate_delta_i16_clamps_instead_of_wrapping);
   return UNITY_END();
 }

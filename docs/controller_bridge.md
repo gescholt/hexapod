@@ -175,7 +175,7 @@ consecutive frames, clamps it to `gait::kTuneLimits`, and ignores unknown ids.
 | 2 | `StepHeightMm` | mm | 0-80 | 30 | swing clearance (also NAV1 `step_height`) |
 | 3 | `YawStrokeDeg` | deg/cycle | 0-45 | 20 | body yaw swept per cycle at full yaw stick (Phoenix Mark III used 32; was derived from stride ≈ 13°) |
 | 4 | `StanceRadiusMm` | mm | 100-165 | 127 | home foot distance from the coxa axis; capped per ride height so the home foot stays inside 98 % of the IK reach margin |
-| 5 | `StepPeriodFastMs` | ms | 30-250 | 60 | Mark III step period at Pot1 max (Phoenix: 35-50) |
+| 5 | `StepPeriodFastMs` | ms | 30-250 | 60 | Mark III step period at Pot1 max (Phoenix: 35-50); firmware floors the effective period at 80 ms (servo-safe envelope) |
 | 6 | `StepPeriodSlowMs` | ms | 30-400 | 120 | step period at Pot1 min (neutral = slow − ⅔·(slow − fast)) |
 | 7 | `HalfLiftPct` | % | 0-100 | 50 | swing mid-keyframe height (Phoenix `HalfLiftHeight`) |
 | 63 | `SaveRequest` | seq | — | — | a new sequence value arms one `GaitDefaults` save, exactly like NAV1 Center |

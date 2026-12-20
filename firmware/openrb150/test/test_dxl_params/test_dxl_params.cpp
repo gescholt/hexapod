@@ -177,6 +177,47 @@ void test_servo_limit_params_table_aware() {
   TEST_ASSERT_FALSE(servoLimitParams(TableKind::Unknown, lo, hi));
 }
 
+void test_default_motion_profile_per_table() {
+  ProfileWrite w[kMotionProfileWrites];
+  TEST_ASSERT_EQUAL_UINT8(2, defaultMotionProfile(TableKind::Mx28Legacy, w));
+  TEST_ASSERT_EQUAL(static_cast<int>(LogicalParam::MovingSpeed),
+                    static_cast<int>(w[0].param));
+  TEST_ASSERT_EQUAL_INT32(482, w[0].value);
+  TEST_ASSERT_EQUAL(static_cast<int>(LogicalParam::GoalAcceleration),
+                    static_cast<int>(w[1].param));
+  TEST_ASSERT_EQUAL_INT32(254, w[1].value);
+
+  TEST_ASSERT_EQUAL_UINT8(2, defaultMotionProfile(TableKind::Mx28V2, w));
+  TEST_ASSERT_EQUAL(static_cast<int>(LogicalParam::ProfileVelocity),
+                    static_cast<int>(w[0].param));
+  TEST_ASSERT_EQUAL_INT32(240, w[0].value);
+  TEST_ASSERT_EQUAL(static_cast<int>(LogicalParam::ProfileAcceleration),
+                    static_cast<int>(w[1].param));
+  TEST_ASSERT_EQUAL_INT32(160, w[1].value);
+
+  TEST_ASSERT_EQUAL_UINT8(0, defaultMotionProfile(TableKind::Unknown, w));
+}
+
+void test_default_motion_profile_is_ram_and_writable() {
+  const TableKind tables[] = {TableKind::Mx28Legacy, TableKind::Mx28V2};
+  for (TableKind t : tables) {
+    ProfileWrite w[kMotionProfileWrites];
+    const uint8_t n = defaultMotionProfile(t, w);
+    for (uint8_t i = 0; i < n; ++i) {
+      ParamDescriptor d;
+      TEST_ASSERT_TRUE(paramDescriptor(t, w[i].param, d));
+      TEST_ASSERT_TRUE(d.writable);
+      // RAM: written with torque off during arming, but must never need an
+      // EEPROM torque-off cycle.
+      TEST_ASSERT_EQUAL(static_cast<int>(ParamRegion::Ram),
+                        static_cast<int>(d.region));
+      // Fits the register: legacy acceleration is one byte (max 254).
+      TEST_ASSERT_TRUE(w[i].value >= 0);
+      if (d.length == 1) TEST_ASSERT_TRUE(w[i].value <= 254);
+    }
+  }
+}
+
 void setUp() {}
 void tearDown() {}
 
@@ -189,5 +230,7 @@ int main(int, char**) {
   RUN_TEST(test_unknown_table_has_no_params);
   RUN_TEST(test_needs_torque_off);
   RUN_TEST(test_servo_limit_params_table_aware);
+  RUN_TEST(test_default_motion_profile_per_table);
+  RUN_TEST(test_default_motion_profile_is_ram_and_writable);
   return UNITY_END();
 }

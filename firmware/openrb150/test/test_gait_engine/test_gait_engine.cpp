@@ -660,14 +660,18 @@ void test_shape_cadence_endpoints_scale_cycle_time() {
     }
     return ms;
   };
-  // Defaults: 8 steps x 60 ms = 480 ms at full speed, 8 x 120 = 960 ms at 0.
-  TEST_ASSERT_INT_WITHIN(3, 480, cycle_ms(60, 120, 255));
+  // Defaults: 8 x 120 = 960 ms at speed 0; the 60 ms fast end and the 80 ms
+  // neutral both sit on the kSafeMinStepPeriodMs floor (8 x 80 = 640 ms).
   TEST_ASSERT_INT_WITHIN(3, 960, cycle_ms(60, 120, 0));
-  TEST_ASSERT_INT_WITHIN(3, 640, cycle_ms(60, 120, 128));  // neutral 80 ms
-  // Phoenix-like 35 ms steps: 280 ms tripod cycle.
-  TEST_ASSERT_INT_WITHIN(3, 280, cycle_ms(35, 200, 255));
+  TEST_ASSERT_INT_WITHIN(3, 640, cycle_ms(60, 120, 128));
+  TEST_ASSERT_INT_WITHIN(3, 640, cycle_ms(60, 120, 255));
+  // Endpoints above the floor scale the cycle: 8 x 90 / 8 x 200 ms.
+  TEST_ASSERT_INT_WITHIN(3, 720, cycle_ms(90, 200, 255));
+  TEST_ASSERT_INT_WITHIN(3, 1600, cycle_ms(90, 200, 0));
+  // Phoenix-like 35 ms steps are clamped to the servo-safe 80 ms floor.
+  TEST_ASSERT_INT_WITHIN(3, 640, cycle_ms(35, 200, 255));
   // A crossed pair degrades to the fast value instead of inverting the knob.
-  TEST_ASSERT_INT_WITHIN(3, 400, cycle_ms(50, 40, 0));
+  TEST_ASSERT_INT_WITHIN(3, 800, cycle_ms(100, 90, 0));
 }
 
 void test_shape_half_lift_changes_mid_swing_height_only() {

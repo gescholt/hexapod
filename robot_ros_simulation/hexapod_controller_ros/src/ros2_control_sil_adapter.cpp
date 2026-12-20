@@ -445,6 +445,9 @@ bool Ros2ControlSilAdapter::sample(controller::ControllerStepInput& input) {
   input.state.dxl.pose_known_mask = (1u << config::kNumServos) - 1u;
   input.state.dxl.config_revision = kConfigRevision;
   input.state.dxl.torque_off = !safety_.rc_armed;
+  // Mock ros2_control hardware has no torque-off/seed/torque-on transaction;
+  // it is complete as soon as the simulated RC arms.
+  input.state.dxl.arming_ready = safety_.rc_armed;
   input.state.dxl.hard_fault = safety_.dxl_hard_fault;
   for (uint8_t index = 0; index < config::kNumServos; ++index) {
     const config::ServoConfig& servo = config_.servos[index];

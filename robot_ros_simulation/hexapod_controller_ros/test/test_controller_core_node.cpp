@@ -49,6 +49,7 @@ void configureReadyInput(controller::ControllerStepInput& input) {
   input.state.dxl.pose_known_mask = (1u << config::kNumServos) - 1u;
   input.state.dxl.config_revision = input.config.revision;
   input.state.dxl.torque_off = true;
+  input.state.dxl.arming_ready = true;
   for (uint8_t index = 0; index < config::kNumServos; ++index) {
     input.state.dxl.servos[index].id = input.config.robot.servos[index].id;
     input.state.dxl.servos[index].present_position = config::kServoCenterTick;

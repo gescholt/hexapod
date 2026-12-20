@@ -28,6 +28,8 @@ import numpy as np
 STEPS, DIVISOR, ORIGIN = 8, 4, (5, 1, 5, 1, 5, 1)      # firmware kTripod
 MAX_LEG_RADIUS = 0.2573                                 # m, kMaxLegRadiusMm
 STEP_MS = (60.0, 80.0, 120.0)                           # kMin/kNeutral/kMaxStepPeriodMs
+SAFE_MIN_STEP_MS = 80.0                                 # kSafeMinStepPeriodMs (servo-safe floor)
+STROKE_CAP_MM = (30.0, 60.0)                            # kStrokeCapAtSafeMinMm / kStrokeCapAtMaxPeriodMm
 
 
 def keyframe(leg: int, step: int) -> tuple[float, float]:
@@ -87,7 +89,13 @@ def step_period(speed_x255: int) -> float:
     s, neutral = speed_x255 / 255.0, 128.0 / 255.0
     lo, mid, hi = STEP_MS
     ms = hi - (hi - mid) * (s / neutral) if s <= neutral else mid - (mid - lo) * ((s - neutral) / (1 - neutral))
-    return ms / 1000.0
+    return max(ms, SAFE_MIN_STEP_MS) / 1000.0
+
+
+def stroke_cap(tau: float) -> float:
+    """Largest translation stroke, m, at step period tau (translationStrokeCapMm())."""
+    u = min(max((tau * 1000.0 - SAFE_MIN_STEP_MS) / (STEP_MS[2] - SAFE_MIN_STEP_MS), 0.0), 1.0)
+    return (STROKE_CAP_MM[0] + (STROKE_CAP_MM[1] - STROKE_CAP_MM[0]) * u) / 1000.0
 
 
 def yaw_travel(stride: float) -> float:
@@ -118,6 +126,11 @@ class FirmwareGait:
         if max(abs(vx), abs(vy), abs(wz)) <= 0.0:
             self.lon[:], self.lift[:] = 0.0, 0.0
             return self.home.copy()
+        stroke = self.stride * np.hypot(vx, vy)
+        cap = stroke_cap(self.tau)
+        if stroke > cap:                      # firmware twist_scale_: whole twist, keeps curve radius
+            k = cap / stroke
+            vx, vy, wz = vx * k, vy * k, wz * k
         self.phase_t += dt
         out = self.home.copy()
         yt = yaw_travel(self.stride)

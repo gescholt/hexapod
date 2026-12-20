@@ -54,7 +54,7 @@ enum class LogicalParam : uint8_t {
   ProfileAcceleration = 21,  // MX(2.0) only
   BusWatchdog = 22,        // MX(2.0) only
   TorqueEnable = 23,       // RAM, both tables
-  GoalPosition = 24,       // RAM, both tables (2-byte legacy, 4-byte MX(2.0))
+  GoalPosition = 24,       // RAM, both tables (legacy 30 u16, MX(2.0) 116 u32)
   Count = 25,
 };
 

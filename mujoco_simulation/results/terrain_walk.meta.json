@@ -1,0 +1,32 @@
+{
+ "commit": "61e881d",
+ "dirty": true,
+ "params_sha": "09027429120c",
+ "model_sha": "a3c4a693aaa3",
+ "control_sha": "92f6fe5db298",
+ "written": "2026-12-12 22:41:37",
+ "rows": 168,
+ "worlds": [
+  "flat",
+  "slats",
+  "rough",
+  "rubble",
+  "stones",
+  "stones_hard",
+  "stairs",
+  "ramp"
+ ],
+ "seeds": 3,
+ "speeds": [
+  0.05
+ ],
+ "controllers": [
+  "blind",
+  "contact",
+  "planned",
+  "camera",
+  "odom",
+  "odom_imu",
+  "ekf"
+ ]
+}

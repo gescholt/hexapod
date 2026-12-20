@@ -8,6 +8,7 @@ companion_dir := root / "companion"
 firmware_dir := root / "firmware/openrb150"
 protocol_dir := root / "protocol"
 ros_simulation_dir := root / "robot_ros_simulation"
+mujoco_dir := root / "mujoco_simulation"
 pio := env_var_or_default("PIO", env_var("HOME") + "/.platformio/penv/bin/pio")
 board_detector := root / "tools/detect_firmware_board.py"
 
@@ -43,6 +44,23 @@ companion-run:
 
 # Short alias for companion-run.
 companion: companion-run
+
+# Sync the MuJoCo physics simulation (uv project; firmware compiled on first use).
+mujoco-sync:
+    cd "{{mujoco_dir}}" && uv sync
+
+# Run the MuJoCo simulation tests (model, sensors, controllers, firmware in the loop).
+mujoco-test *args:
+    cd "{{mujoco_dir}}" && MUJOCO_GL=egl uv run pytest -q tests {{args}}
+
+# Drive the simulated robot in the MuJoCo viewer; e.g. just mujoco-teleop --world stones
+mujoco-teleop *args:
+    cd "{{mujoco_dir}}" && uv run python sim/teleop.py {{args}}
+
+# Stand-in robot over TCP for the companion (tcp://127.0.0.1:5561?token=hexapod-sim);
+# e.g. just mujoco-fake-robot --truth runs/truth.csv
+mujoco-fake-robot *args:
+    cd "{{mujoco_dir}}" && uv run python sim/fake_robot.py {{args}}
 
 # Build the ROS SIL graph, RViz, and companion app connected to its local
 # simulated-firmware endpoint. Example: just sim-companion 127.0.0.1 5561

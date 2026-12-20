@@ -1,0 +1,16 @@
+{
+ "commit": "92a4981",
+ "dirty": true,
+ "params_sha": "daf1a78ba824",
+ "model_sha": "a3c4a693aaa3",
+ "control_sha": "92f6fe5db298",
+ "written": "2026-12-12 21:40:45",
+ "rows": 48,
+ "tier": "B0",
+ "size": "full",
+ "split": "test",
+ "controllers": [
+  "blind",
+  "contact"
+ ]
+}

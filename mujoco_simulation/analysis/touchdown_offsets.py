@@ -23,6 +23,8 @@ Controllers (all straight along +x, like analysis/terrain_walk.py):
   cam_odom_imu  cam_apex through the robot's own pose: leg odometry + IMU tilt (no line hold)
   cam_ekf       cam_apex through PoseEKF (feet, gyro heading, gravity tilt)
   executor_ekf  the executor with PoseEKF (terrain_walk "ekf")
+  cam_*_contact / cam_*_loaded  planted feet = lagged stance phase AND the foot's contact state
+                TOUCH/LOADED (or LOADED only), instead of the phase alone
 
     uv run python analysis/touchdown_offsets.py --controllers cam_apex cam_odom_imu cam_ekf executor \
         executor_ekf --out results/touchdown_offsets_pose.csv          # own-pose check, ~90 s
@@ -47,6 +49,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from analysis.terrain_walk import OFF_COURSE, PAST, TIP_DEG
 from analysis.terrain_walk import make_policy as terrain_policy
+from hexapod.contact import Contact
 from hexapod.follow import LineHold
 from hexapod.kinematics import Geometry, body_to_leg, leg_ik, stance_feet
 from hexapod.pose import LegOdometry, PoseEKF, tilt_from_quat
@@ -69,11 +72,13 @@ G = Geometry.load()
 HOME = stance_feet(G, P["stance"]["foot_reach"], P["stance"]["body_height"])
 
 WORLDS = ("flat", "slats", "rough", "rubble", "stones", "stones_hard", "stairs")
-CONTROLLERS = ("fw", "fw_xy", "fw_xyz", "fw_apex", "cam_apex", "cam_odom_imu", "cam_ekf", "executor",
-               "executor_ekf")
-MODE = {"fw": None, "fw_xy": "xy", "fw_xyz": "xyz", "fw_apex": "apex", "cam_apex": "apex",
-        "cam_odom_imu": "apex", "cam_ekf": "apex"}
-POSE = {"cam_odom_imu": "odom_imu", "cam_ekf": "ekf"}      # the rest: the true pose
+CONTROLLERS = ("fw", "fw_xy", "fw_xyz", "fw_apex", "cam_apex", "cam_odom_imu", "cam_ekf",
+               "cam_odom_imu_contact", "cam_ekf_contact", "cam_odom_imu_loaded", "cam_ekf_loaded",
+               "executor", "executor_ekf")
+MODE = {"fw": None, "fw_xy": "xy", "fw_xyz": "xyz", "fw_apex": "apex", "cam_apex": "apex"}
+MODE.update({c: "apex" for c in CONTROLLERS if c.startswith(("cam_odom", "cam_ekf"))})
+POSE = {c: ("ekf" if "ekf" in c else "odom_imu") for c in MODE if c.startswith(("cam_odom", "cam_ekf"))}
+PLANTED = {c: c.rsplit("_", 1)[1] for c in POSE if c.endswith(("_contact", "_loaded"))}   # else "phase"
 TAU = 0.120            # s per step: the slowest firmware setting (speed knob at 0)
 STRIDE = 0.060         # m, firmware default
 STEP_H = 0.030         # m, firmware default
@@ -112,14 +117,17 @@ class Touchdown:
 class OffsetPolicy:
     """Firmware tripod + per-leg touchdown offsets (mode None: no offsets, the robot today)."""
 
-    def __init__(self, scene: Scene, vx: float, mode: str | None, source: str = "truth", pose: str = "true"):
+    def __init__(self, scene: Scene, vx: float, mode: str | None, source: str = "truth", pose: str = "true",
+                 planted: str = "phase"):
         """pose: "true" (the simulator's), "odom_imu" (hexapod.pose.LegOdometry with IMU tilt) or
         "ekf" (PoseEKF: feet, gyro heading, gravity tilt). Own-pose modes build the camera map
         with that pose (and its frame-to-frame noise) and plan through it; nothing from the
         truth after the start. Line hold as in terrain_walk: on for the true pose and ekf,
         off for odom_imu (its heading comes from the feet and cannot see a slip-turn)."""
         assert pose in ("true", "odom_imu", "ekf"), pose
-        self.mode, self.vx, self.pose_src = mode, vx, pose
+        assert planted in ("phase", "contact", "loaded"), planted
+        self.mode, self.vx, self.pose_src, self.planted_src = mode, vx, pose, planted
+        self.contact = None
         self.m = model(scene)
         kw = {"pose_sigma": ODOM_POSE_SIGMA} if pose != "true" else {}
         self.mapper = CameraMapper(self.m, seed=scene.seed, **kw) if mode and source == "camera" else None
@@ -179,11 +187,16 @@ class OffsetPolicy:
         (commanded phase minus PLANT_LAG), with PLANT_MARGIN of a step period trimmed at
         each end of the stance (the foot is still settling or about to lift)."""
         tg = self.t_gait - PLANT_LAG
-        return [i for i in range(6) if 2.0 + PLANT_MARGIN <= rho(i, tg) <= 6.0 - PLANT_MARGIN]
+        legs = [i for i in range(6) if 2.0 + PLANT_MARGIN <= rho(i, tg) <= 6.0 - PLANT_MARGIN]
+        if self.planted_src == "phase" or self.contact is None:
+            return legs
+        ok = (Contact.LOADED,) if self.planted_src == "loaded" else (Contact.TOUCH, Contact.LOADED)
+        return [i for i in legs if int(self.contact[i]) in ok]
 
     def _estimate(self, t: float, d) -> None:
         """Sensors -> own pose estimate, at each new servo position read."""
         obs = self.sens.update(d)
+        self.contact = obs.contact
         if obs.gyro is not None:
             self.gyro.append(obs.gyro)
         if self.body_z is None:
@@ -328,7 +341,7 @@ def make(scene: Scene, vx: float, controller: str):
     if controller == "executor_ekf":
         return terrain_policy(scene, vx, "ekf")
     return OffsetPolicy(scene, vx, MODE[controller], "camera" if controller.startswith("cam") else "truth",
-                        POSE.get(controller, "true"))
+                        POSE.get(controller, "true"), PLANTED.get(controller, "phase"))
 
 
 def evaluate(job: tuple) -> dict:

@@ -1,0 +1,35 @@
+{
+ "commit": "0e7d475",
+ "dirty": true,
+ "params_sha": "3e8cf5fa9148",
+ "model_sha": "a3c4a693aaa3",
+ "control_sha": "92f6fe5db298",
+ "written": "2026-12-20 12:03:55",
+ "rows": 252,
+ "worlds": [
+  "flat",
+  "slats",
+  "rough",
+  "rubble",
+  "stones",
+  "stones_hard",
+  "stairs"
+ ],
+ "seeds": 3,
+ "speeds": [
+  0.05,
+  0.1
+ ],
+ "controllers": [
+  "cam_odom_imu",
+  "cam_odom_imu_contact",
+  "cam_odom_imu_loaded",
+  "cam_ekf",
+  "cam_ekf_contact",
+  "cam_ekf_loaded"
+ ],
+ "tau": 0.12,
+ "stride": 0.06,
+ "step_h": 0.03,
+ "max_offset": 0.05
+}

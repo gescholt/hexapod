@@ -1,18 +1,22 @@
 #pragma once
 
 // ===========================================================================
-// MicroMod Teensy (IMXRT1062) pin map for the MicroMod Carrier V1.1.
+// MicroMod Teensy (IMXRT1062) pin map for the MicroMod Carrier V1.0.
 //
 // Single source of truth for board pins/constants used by the firmware on the
 // Teensy MicroMod target. Values come from the carrier hardware contract in
-// board.md (repo root): the "Arduino Pin Map by Processor Board" table maps
-// each carrier signal to a Teensy Arduino pin number.
+// boards_1_0.md (repo root): the "Quick Reference -- Teensy Control Pins"
+// table maps each carrier signal to a Teensy Arduino pin number.
 //
 // Only board.* should consume the raw GPIO pin numbers below. The serial-port
 // routing macros are consumed by the task layer (which owns the UARTs).
 // ===========================================================================
 
 #include <Arduino.h>
+
+#if !defined(HEXAPOD_MICROMOD_CARRIER_V1_0)
+#warning "MicroMod pin map is validated for Carrier V1.0; use -DHEXAPOD_MICROMOD_CARRIER_V1_0"
+#endif
 
 // --- Serial routing (preprocessor-visible for the task layer) ---------------
 // DYNAMIXEL TTL bus: carrier UART2 (MicroMod contacts 20/22) -> Teensy Serial2

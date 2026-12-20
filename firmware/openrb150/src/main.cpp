@@ -7,8 +7,8 @@
 // ---------------------------------------------------------------------------
 // Hexapod firmware entry point for the MicroMod Teensy carrier and OpenRB-150.
 //
-// Build/flash the default MicroMod Teensy target with
-// `pio run -e teensymm -t upload`. Board-specific pin maps select Serial2,
+// Build/flash the MicroMod Carrier V1.0 target with
+// `pio run -e teensymm_v1_0 -t upload`. Board-specific pin maps select Serial2,
 // G2 direction, and G3 switched servo power on the carrier, or the original
 // Serial1/automatic-direction/power-FET wiring on OpenRB-150.
 //

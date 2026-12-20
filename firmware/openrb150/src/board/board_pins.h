@@ -4,7 +4,7 @@
 // Board pin-map dispatcher.
 //
 // Selects the centralized pin/constant header for the build target:
-//   - SparkFun MicroMod Teensy on the MicroMod Carrier V1.1 (board.md)
+//   - SparkFun MicroMod Teensy on the MicroMod Carrier V1.0 (boards_1_0.md)
 //   - ROBOTIS OpenRB-150 (default / legacy target)
 //
 // Include this header instead of a board-specific pins header.

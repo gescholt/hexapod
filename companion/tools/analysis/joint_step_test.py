@@ -33,13 +33,12 @@ import time
 from pathlib import Path
 
 import numpy as np
-
 from maint_session import add_common_args, enable_torque, maintenance_session
 
 sys.path.insert(0, "src")
 
-from hexapod_protocol import api  # noqa: E402
-from hexapod_protocol import telemetry as tlm  # noqa: E402
+from hexapod_protocol import api
+from hexapod_protocol import telemetry as tlm
 
 STREAMS = (
     (tlm.StreamId.JOINT_STATE, 50),

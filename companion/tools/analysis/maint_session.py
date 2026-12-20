@@ -18,18 +18,19 @@ import argparse
 import sys
 import threading
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterator
 
 sys.path.insert(0, "src")
 
-from data import SessionLogger  # noqa: E402
-from hexapod_protocol import api  # noqa: E402
-from hexapod_protocol import telemetry as tlm  # noqa: E402
-from transport import list_serial_ports, open_transport  # noqa: E402
-from transport.protocol_client import ProtocolClient  # noqa: E402
+from hexapod_protocol import api
+from hexapod_protocol import telemetry as tlm
+
+from data import SessionLogger
+from transport import list_serial_ports, open_transport
+from transport.protocol_client import ProtocolClient
 
 SERVO_IDS = list(range(1, 19))
 HEARTBEAT_S = 0.25  # the firmware drops the lock 2 s after the last heartbeat
@@ -139,8 +140,8 @@ def maintenance_session(
         for sid, _ in streams:
             try:
                 client.unsubscribe(int(sid))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                print(f"cleanup: unsubscribe {sid}:", exc)
         client.stop()
         logger.close()
 

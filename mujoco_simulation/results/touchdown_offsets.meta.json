@@ -1,0 +1,35 @@
+{
+ "commit": "8c2826a",
+ "dirty": true,
+ "params_sha": "3e8cf5fa9148",
+ "model_sha": "a3c4a693aaa3",
+ "control_sha": "92f6fe5db298",
+ "written": "2026-12-20 11:35:15",
+ "rows": 252,
+ "worlds": [
+  "flat",
+  "slats",
+  "rough",
+  "rubble",
+  "stones",
+  "stones_hard",
+  "stairs"
+ ],
+ "seeds": 3,
+ "speeds": [
+  0.05,
+  0.1
+ ],
+ "controllers": [
+  "fw",
+  "fw_xy",
+  "fw_xyz",
+  "fw_apex",
+  "cam_apex",
+  "executor"
+ ],
+ "tau": 0.12,
+ "stride": 0.06,
+ "step_h": 0.03,
+ "max_offset": 0.05
+}

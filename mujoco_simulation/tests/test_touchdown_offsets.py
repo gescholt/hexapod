@@ -29,3 +29,11 @@ def test_ground_offsets_cross_stones_where_the_plain_gait_gets_stuck():
     assert evaluate((s, 0.05, "fw"))["outcome"] != "crossed"
     r = evaluate((s, 0.05, "fw_apex"))
     assert r["outcome"] == "crossed" and r["planned"] > 0 and r["off_max_mm"] <= 50.0 + 1e-6
+
+
+def test_own_pose_ekf_still_crosses_stones_and_tracks_on_flat():
+    s = Scene(world="stones", seed=0)
+    r = evaluate((s, 0.05, "cam_ekf"))
+    assert r["outcome"] == "crossed"
+    flat = evaluate((Scene(), 0.05, "cam_odom_imu"))
+    assert flat["outcome"] == "crossed" and flat["pose_err_max_mm"] < 0.05 * 1000 * flat["x"]

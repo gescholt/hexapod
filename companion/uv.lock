@@ -43,6 +43,9 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "hexapod-protocol" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pyopengl" },
     { name = "pyqtgraph" },
     { name = "pyserial" },
@@ -59,6 +62,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "hexapod-protocol", editable = "../protocol/python" },
+    { name = "numpy", specifier = ">=1.26" },
     { name = "pyopengl", specifier = ">=3.1.10" },
     { name = "pyqtgraph", specifier = ">=0.13" },
     { name = "pyserial", specifier = ">=3.5" },

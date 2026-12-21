@@ -1,7 +1,10 @@
 # HexNav MuJoCo simulation
 
 Physics simulation of the HexNav hexapod, built from the monorepo's own URDF and with the
-robot's firmware (gait pipeline, contact estimator) compiled into the loop. Complements
+robot's firmware compiled into the loop: `sim/firmware_core.py` runs Vitor's whole
+controller (ControllerCore: safety state machine, arming, command shaper, gait, IK) built
+from his source policy, unmodified; `sim/firmware.py` runs the gait pipeline and contact
+estimator alone. Complements
 `../robot_ros_simulation` (firmware controller in ROS 2 + RViz, no physics).
 
 ```bash

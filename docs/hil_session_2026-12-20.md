@@ -5,14 +5,17 @@ in 67b0cc9; recover it with `git show 67b0cc9^:tools/hil_phase2.md`). Sections a
 order are the same; commands are updated to today's CLI. Steps marked **[#2]** also
 validate draft PR #2 (motion profile, speed cap, pressure clamp, IMU stream).
 
-Firmware: branch `robot/bringup` = PR #2 (which includes #1) + companion and sim tools.
+Board: **SparkFun MicroMod Teensy on the MicroMod Carrier V1.0** (PlatformIO env
+`teensymm_v1_0`, pinout in `boards_1_0.md`). Firmware: Vitor's `georgy_test` as he wrote it
+(main + #1 + #2 + his SIL fix); we flash it unmodified. Tools: branch `sim/on-vitor-firmware`
+(identical `firmware/` and `protocol/`, plus companion and sim tools), worktree `~/hexapod-sim`.
 **Stop on any unexpected motion, buzzing, heat or smell.** At all times:
 - the RC transmitter is on, with the kill switch in reach;
 - the 12 V DXL feed is fused and switched, and can be cut instantly;
 - there is clear space around the robot;
 - wear eye protection for the first powered steps.
 
-Set once, in a terminal at `~/hexapod-mujoco/companion`:
+Set once, in a terminal at `~/hexapod-sim/companion`:
 ```bash
 PORT=/dev/ttyACM0          # check with: uv run hexapod-cli ports
 ```
@@ -23,9 +26,11 @@ the end.
 ## 0. Preconditions
 
 - [ ] `git -C .. rev-parse --short HEAD` → firmware hash: ________
-- [ ] Native tests: `just firmware-test` (from the repo root; expect 634 passed, 1 skipped)
-- [ ] Flash with the robot mechanically safe and DXL power off: `just firmware-flash`.
-      If the board isn't found, double-tap RESET.
+- [ ] Native tests: `just firmware-test` (from the repo root; expect 661 passed, 1 skipped)
+- [ ] Build: `just firmware-build teensymm_v1_0` (expect SUCCESS; RAM1 ~310 KB free).
+- [ ] Flash with the robot mechanically safe and DXL power off: `just firmware-flash`
+      (uploads through the Teensy Loader, `upload_protocol = teensy-gui`). If the board
+      isn't found, press the MicroMod Teensy's program button once and retry.
 - [ ] `uv run hexapod-cli status -p $PORT`: protocol/firmware identity, safety state `DISARMED`
 - [ ] Phase 1 smoke: `uv run python ../tools/hil_smoke.py --port $PORT`. Check: HELLO ok,
       DXL power OFF, no watchdog misses, uptime advancing.

@@ -11,8 +11,8 @@ Re-implements firmware/openrb150/src/gait/gait_engine.cpp (commit in params.yaml
   - footAt(): foot = Rz(wz * yaw_travel * lon) home + (vx, vy) * stride * lon, z = home +
     step_height * lift, with the twist normalised to [-1, 1] (forward, left, yaw CCW; the
     controller maps the operator frame to their body frame B, ours is the operator frame)
-    and yaw_travel = 2 asin(stride / (2 * 257.3 mm)), so full yaw sweeps the outermost foot
-    as far as full translation;
+    and yaw_travel = the GaitShape yaw stroke (YawStrokeDeg, default 20 deg, gait_shape.h),
+    independent of the stride since Vitor's e73789b;
   - the gait clock only runs while some twist component is non-zero; at zero twist every
     foot goes straight to home.
 So a foot sweeps one stride in 4 step periods: v = vx * stride / (4 * step_period), and
@@ -26,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 
 STEPS, DIVISOR, ORIGIN = 8, 4, (5, 1, 5, 1, 5, 1)      # firmware kTripod
-MAX_LEG_RADIUS = 0.2573                                 # m, kMaxLegRadiusMm
+YAW_STROKE = np.radians(20.0)                           # rad, GaitShape YawStrokeDeg default
 STEP_MS = (60.0, 80.0, 120.0)                           # kMin/kNeutral/kMaxStepPeriodMs
 SAFE_MIN_STEP_MS = 80.0                                 # kSafeMinStepPeriodMs (servo-safe floor)
 STROKE_CAP_MM = (30.0, 60.0)                            # kStrokeCapAtSafeMinMm / kStrokeCapAtMaxPeriodMm
@@ -99,8 +99,10 @@ def stroke_cap(tau: float) -> float:
 
 
 def yaw_travel(stride: float) -> float:
-    """Body yaw swept by one stride at full yaw command, rad."""
-    return 2.0 * np.arcsin(np.clip(stride / (2.0 * MAX_LEG_RADIUS), 0.0, 1.0))
+    """Body yaw swept per gait cycle at full yaw command, rad. The firmware no longer derives
+    it from the stride (`stride` is kept so callers need not change)."""
+    del stride
+    return float(YAW_STROKE)
 
 
 def expected_twist(twist, stride: float, tau: float) -> tuple[float, float, float]:

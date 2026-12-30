@@ -8,14 +8,14 @@ validate draft PR #2 (motion profile, speed cap, pressure clamp, IMU stream).
 Board: **SparkFun MicroMod Teensy on the MicroMod Carrier V1.0** (PlatformIO env
 `teensymm_v1_0`, pinout in `boards_1_0.md`). Firmware: Vitor's `georgy_test` as he wrote it
 (main + #1 + #2 + his SIL fix); we flash it unmodified. Tools: branch `sim/on-vitor-firmware`
-(identical `firmware/` and `protocol/`, plus companion and sim tools), worktree `~/hexapod-sim`.
+(identical `firmware/` and `protocol/`, plus companion and sim tools), worktree `~/hexapod`.
 **Stop on any unexpected motion, buzzing, heat or smell.** At all times:
 - the RC transmitter is on, with the kill switch in reach;
 - the 12 V DXL feed is fused and switched, and can be cut instantly;
 - there is clear space around the robot;
 - wear eye protection for the first powered steps.
 
-Set once, in a terminal at `~/hexapod-sim/companion`:
+Set once, in a terminal at `~/hexapod/companion`:
 ```bash
 PORT=/dev/ttyACM0          # check with: uv run hexapod-cli ports
 ```

@@ -64,7 +64,7 @@
       <inertial pos="0.00884507 -1.8621e-08 0.00679208" quat="-1.27243e-07 0.688123 -1.65633e-07 0.725594" mass="1.52626" diaginertia="0.0108123 0.00914629 0.00362101"/>
       <joint name="root" type="free"/>
       <site name="imu" size="0.01"/>
-      <camera name="head" quat="0.612372 0.353553 -0.353553 -0.612372" resolution="640 400" pos="0.149289 0 0.02675" fovy="65"/>
+      <camera name="head" quat="0.612372 0.353553 -0.353553 -0.612372" resolution="640 360" pos="0.149289 0 0.02675" fovy="59.7"/>
       <frame pos="-0.126463 0.076463 0.0165" quat="0.707107 0 0 -0.707107">
         <geom pos="-4.57967e-16 -6.93889e-16 3.46945e-18" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.18 0.22 0.3 1" density="0" mesh="base_link"/>
         <frame pos="0.010886 0.010886 -0.0165" quat="0.382684 0 0 0.923879">

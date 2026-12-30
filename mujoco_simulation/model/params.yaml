@@ -104,12 +104,14 @@ payload:
   battery:             # 3S LiPo for the 12 V servo rail, under the body. Not in the repo. low
     size: [0.11, 0.035, 0.025]
     mass: 0.20
-  camera:              # Orbbec Gemini 336: depth FOV ~90 x 65 deg, 1280 x 800 native. low (mount)
+  camera:              # Orbbec Gemini 336: depth FOV ~90 x 65 deg at 1280 x 800 / 640 x 400. low (mount)
     size: [0.124, 0.029, 0.027]
     mass: 0.10
     mount: {x: 0.135, z: 0.035, pitch_down_deg: 30}   # assumed: front edge of the top plate
-    fovy_deg: 65
-    resolution: [640, 400]   # width, height (half native)
+    # 640 x 360, not 640 x 400: the depth mode sets the closest range. A book at 0.13 m read
+    # cleanly at 640 x 360 (min 0.12 m) and as false speckle from 0.25 m out at 640 x 400.
+    fovy_deg: 59.7           # 640 x 360 is a vertical crop: 2 atan(0.9 tan(65/2)). Approximate, not calibrated
+    resolution: [640, 360]   # width, height
   src: camera from JETSON_AUTONOMY_PLAN.md; everything else assumed
 
 gait:
@@ -167,6 +169,7 @@ sensors:
     blob_px: 4                  # noise is correlated over blobs this many pixels wide (stereo window)
     flying_frac: 0.5            # share of depth-edge pixels (>2 cm jump) that read a mix of both sides
     dropout: 0.02               # share of pixels with no depth
-    min_range: 0.10             # m, nothing closer reads
+    min_range: 0.12             # m, nothing closer reads. Smallest reading seen at 640 x 360 (2026-12-29).
+                                # The real camera returns false speckle below it, not modelled here
     latency: 0.06               # s from exposure to the frame reaching the mapper (stereo matching,
                                 # USB, driver). Assumed; measure on the robot (device timestamps). low

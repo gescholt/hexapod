@@ -34,8 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from hexapod.terrain import TerrainMap
 
-W, H = 640, 400                # depth size the sim renders (params.yaml camera.resolution)
-HFOV, VFOV = 90.0, 65.0        # Gemini 336 depth, deg (params.yaml; approximate intrinsics)
+W, H = 640, 360                # depth size the sim renders (params.yaml camera.resolution);
+                               # 640 x 400 cannot see closer than 0.25 m
+HFOV, VFOV = 90.0, 59.7        # Gemini 336 depth, deg (params.yaml; approximate intrinsics)
+MIN_RANGE = 0.12               # m (params.yaml sensors.depth.min_range)
 VIEW = (0.0, 1.5, -0.75, 0.75)  # height-map window: x forward, y left, m
 CELL = 0.01
 
@@ -73,7 +75,7 @@ def to_points(z_mm: np.ndarray, pitch_deg: float, height: float, step: int = 2) 
     fx, fy, cx, cy = intrinsics()
     v, u = np.mgrid[0:H:step, 0:W:step]
     zc = z_mm[::step, ::step].astype(float) / 1000.0
-    ok = (zc > 0.1) & (zc < 3.0)
+    ok = (zc >= MIN_RANGE) & (zc < 3.0)
     zc, u, v = zc[ok], u[ok], v[ok]
     xc, yc = (u - cx) / fx * zc, (v - cy) / fy * zc          # optical: x right, y down, z fwd
     X, Y, Z = zc, -xc, -yc                                  # unpitched: x fwd, y left, z up
